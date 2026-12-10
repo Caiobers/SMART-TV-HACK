@@ -368,7 +368,7 @@ public class SettingsActivity extends Activity {
         toggle("Vídeos aéreos (Aerial)", prefs.screensaver(), prefs::setScreensaver);
         toggle("Qualidade 4K (SDR)", prefs.screensaver4k(), prefs::setScreensaver4k);
         note("Começa após 3 minutos sem usar o controle na tela inicial. Vídeos aéreos da Apple, sem som, "
-                + "em 1080p por padrão (4K pesa mais na rede e na TV). Qualquer botão volta. "
+                + "em 4K por padrão (desligue para 1080p se a rede estiver lenta). Qualquer botão volta. "
                 + "Precisa de internet; a lista de vídeos fica guardada na TV.");
     }
 

@@ -2,13 +2,13 @@ package com.lumen.launcher;
 
 import android.app.Activity;
 import android.content.Context;
-import android.graphics.SurfaceTexture;
 import android.graphics.drawable.GradientDrawable;
 import android.media.MediaPlayer;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.Surface;
-import android.view.TextureView;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
@@ -34,7 +34,7 @@ import java.util.Random;
  * cache em files/aerial.json e tem uma lista embutida como reserva. Só existe enquanto está na tela:
  * ao fechar, o player é liberado e a view sai da hierarquia.
  */
-final class AerialScreensaver extends FrameLayout implements TextureView.SurfaceTextureListener {
+final class AerialScreensaver extends FrameLayout implements SurfaceHolder.Callback {
     static final String TAG = "LumenAerial";
 
     /** Feed público do projeto AerialViews (redireciona para raw.githubusercontent.com). */
@@ -70,22 +70,29 @@ final class AerialScreensaver extends FrameLayout implements TextureView.Surface
             this.uhd = uhd;
         }
 
-        /** 1080p SDR (HEVC) → 1080p H.264; com 4K ligado tenta 4K SDR primeiro. Nunca HDR/Dolby Vision. */
+        /**
+         * 1080p H.264 (8 bits, decodifica limpo em qualquer TV) → 1080p HEVC; com 4K ligado tenta 4K SDR
+         * primeiro. Nunca HDR/Dolby Vision.
+         */
         String url(boolean want4k) {
             if (want4k && uhd != null) return uhd;
-            return hd != null ? hd : h264 != null ? h264 : uhd;
+            return h264 != null ? h264 : hd != null ? hd : uhd;
         }
     }
 
     private final Activity act;
     private final Runnable onClosed;
     private final boolean want4k;
-    private final TextureView video;
+    private final SurfaceView video;
+    /** Véu preto sobre o vídeo: o fade é feito nele (SurfaceView não acompanha alpha). */
+    private final View cover;
     private final TextView place, hint;
     private final TopBar clock;
     private final Random rnd = new Random();
     private final Runnable timeout = this::onTimeout;
 
+    /** Resultado do teste de conexão (vale até o app fechar). */
+    private static volatile boolean probed, useHttp;
     private List<Clip> clips = new ArrayList<>();
     private MediaPlayer mp;
     private Surface surface;
@@ -101,10 +108,13 @@ final class AerialScreensaver extends FrameLayout implements TextureView.Surface
         setBackgroundColor(0xFF000000);
         setClickable(true);
 
-        video = new TextureView(a);
-        video.setAlpha(0f);
-        video.setSurfaceTextureListener(this);
+        // SurfaceView vai direto para o plano de vídeo da TV (sem cópia pela GPU): imagem limpa e mais leve.
+        video = new SurfaceView(a);
+        video.getHolder().addCallback(this);
         addView(video, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        cover = new View(a);
+        cover.setBackgroundColor(0xFF000000);
+        addView(cover, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
         // Leve escurecimento na base para o texto continuar legível sobre céu claro.
         View shade = new View(a);
@@ -149,6 +159,13 @@ final class AerialScreensaver extends FrameLayout implements TextureView.Surface
         Context app = act.getApplicationContext();
         Bg.run(() -> {
             List<Clip> l = load(app);
+            if (!l.isEmpty() && !probed) {
+                // Testa uma vez se a TV consegue baixar do servidor da Apple por HTTPS; se não, usa HTTP.
+                String u = l.get(0).url(false);
+                if (!reachable(u)) useHttp = reachable(toHttp(u));
+                probed = true;
+                Log.i(TAG, "protocolo dos vídeos: " + (useHttp ? "http" : "https"));
+            }
             Bg.ui(() -> {
                 if (released) return;
                 clips = l;
@@ -193,8 +210,9 @@ final class AerialScreensaver extends FrameLayout implements TextureView.Surface
         Clip c = clips.get(rnd.nextInt(clips.size()));
         if (clips.size() > 1 && c == current) c = clips.get((clips.indexOf(c) + 1) % clips.size());
         current = c;
-        // Depois de uma falha, a próxima tentativa usa H.264 (caso o decodificador HEVC da TV recuse o arquivo).
-        String url = failures % 2 == 1 && c.h264 != null ? c.h264 : c.url(want4k);
+        // Com 4K ligado, depois de uma falha a próxima tentativa usa 1080p H.264.
+        String url = failures % 2 == 1 && want4k && c.h264 != null ? c.h264 : c.url(want4k);
+        if (useHttp) url = toHttp(url);
         if (url == null) {
             failures++;
             post(this::next);
@@ -205,7 +223,7 @@ final class AerialScreensaver extends FrameLayout implements TextureView.Surface
         MediaPlayer p = new MediaPlayer();
         mp = p;
         try {
-            p.setSurface(surface);
+            p.setDisplay(video.getHolder());
             p.setVolume(0f, 0f);
             p.setScreenOnWhilePlaying(false);
             p.setOnPreparedListener(x -> {
@@ -216,11 +234,11 @@ final class AerialScreensaver extends FrameLayout implements TextureView.Surface
                 x.setVolume(0f, 0f);
                 x.start();
                 showPlace(clip.label);
-                video.animate().alpha(1f).setDuration(FADE_IN_MS).setInterpolator(Ui.OUT).start();
+                cover.animate().alpha(0f).setDuration(FADE_IN_MS).setInterpolator(Ui.OUT).start();
             });
             p.setOnCompletionListener(x -> {
                 if (x != mp) return;
-                video.animate().alpha(0f).setDuration(FADE_OUT_MS).withEndAction(this::next).start();
+                cover.animate().alpha(1f).setDuration(FADE_OUT_MS).withEndAction(this::next).start();
             });
             p.setOnErrorListener((x, what, extra) -> {
                 Log.w(TAG, "erro do player what=" + what + " extra=" + extra);
@@ -267,36 +285,30 @@ final class AerialScreensaver extends FrameLayout implements TextureView.Surface
             // estado inválido: release resolve
         }
         p.release();
-        video.setAlpha(0f);
+        cover.animate().cancel();
+        cover.setAlpha(1f);
     }
 
     private void stopPlayer() {
         removeCallbacks(timeout);
         releasePlayer();
-        if (surface != null) {
-            surface.release();
-            surface = null;
-        }
+        surface = null;
     }
 
     @Override
-    public void onSurfaceTextureAvailable(SurfaceTexture st, int w, int h) {
+    public void surfaceCreated(SurfaceHolder h) {
         if (closing) return;
-        surface = new Surface(st);
+        surface = h.getSurface();
         if (!clips.isEmpty()) next();
     }
 
     @Override
-    public void onSurfaceTextureSizeChanged(SurfaceTexture st, int w, int h) {}
+    public void surfaceChanged(SurfaceHolder h, int format, int w, int hgt) {}
 
     @Override
-    public boolean onSurfaceTextureDestroyed(SurfaceTexture st) {
+    public void surfaceDestroyed(SurfaceHolder h) {
         stopPlayer();
-        return true;
     }
-
-    @Override
-    public void onSurfaceTextureUpdated(SurfaceTexture st) {}
 
     // ------------------------------------------------------------------ lista de vídeos
 
@@ -333,6 +345,58 @@ final class AerialScreensaver extends FrameLayout implements TextureView.Surface
         }
         Log.i(TAG, l.size() + " vídeos na lista");
         return l;
+    }
+
+    static String toHttp(String u) {
+        return u != null && u.startsWith("https://") ? "http://" + u.substring(8) : u;
+    }
+
+    /** Pede só os 2 primeiros bytes do vídeo e registra o motivo exato de uma falha. */
+    static boolean reachable(String url) {
+        if (url == null) return false;
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(8000);
+            c.setRequestProperty("Range", "bytes=0-1");
+            int code = c.getResponseCode();
+            Log.i(TAG, "teste " + url.substring(0, url.indexOf(':')) + ": HTTP " + code);
+            return code == 200 || code == 206;
+        } catch (Exception e) {
+            Log.w(TAG, "teste " + url.substring(0, url.indexOf(':')) + " falhou: " + e);
+            if (e instanceof javax.net.ssl.SSLException) logChain(url);
+            return false;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    /** Só para diagnóstico: lê a cadeia de certificados do servidor (sem baixar nada) e registra no log. */
+    private static void logChain(String url) {
+        javax.net.ssl.HttpsURLConnection c = null;
+        try {
+            javax.net.ssl.TrustManager[] peek = {new javax.net.ssl.X509TrustManager() {
+                public void checkClientTrusted(java.security.cert.X509Certificate[] ch, String a) {}
+                public void checkServerTrusted(java.security.cert.X509Certificate[] ch, String a) {}
+                public java.security.cert.X509Certificate[] getAcceptedIssuers() { return new java.security.cert.X509Certificate[0]; }
+            }};
+            javax.net.ssl.SSLContext ctx = javax.net.ssl.SSLContext.getInstance("TLS");
+            ctx.init(null, peek, null);
+            c = (javax.net.ssl.HttpsURLConnection) new URL(url).openConnection();
+            c.setSSLSocketFactory(ctx.getSocketFactory());
+            c.setRequestMethod("HEAD");
+            c.setConnectTimeout(8000);
+            c.connect();
+            for (java.security.cert.Certificate cert : c.getServerCertificates()) {
+                java.security.cert.X509Certificate x = (java.security.cert.X509Certificate) cert;
+                Log.i(TAG, "cadeia: " + x.getSubjectX500Principal().getName() + " <- " + x.getIssuerX500Principal().getName());
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "não foi possível ler a cadeia: " + e);
+        } finally {
+            if (c != null) c.disconnect();
+        }
     }
 
     static List<Clip> fallback() {
