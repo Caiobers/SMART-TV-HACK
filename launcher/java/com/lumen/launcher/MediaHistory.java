@@ -116,16 +116,15 @@ final class MediaHistory {
                     updated = num(t, "updated=", 0);
                 } else if (pkg != null && t.startsWith("metadata:") && t.contains("description=")) {
                     String d = t.substring(t.indexOf("description=") + 12);
-                    // MediaDescription.toString() = "título, subtítulo, descrição"
+                    // MediaDescription.toString() = "título, subtítulo, descrição" (sem escapar vírgulas).
+                    // Música: o subtítulo é a lista de artistas (cheia de vírgulas) -> corta na 1ª vírgula.
+                    // Vídeo: o título pode ter vírgulas e o canal raramente tem -> corta na penúltima.
                     int last = d.lastIndexOf(", ");
-                    if (last > 0) {
-                        String head = d.substring(0, last);
-                        int mid = head.lastIndexOf(", ");
-                        title = mid > 0 ? head.substring(0, mid) : head;
-                        sub = mid > 0 ? head.substring(mid + 2) : null;
-                    } else {
-                        title = d;
-                    }
+                    String head = last > 0 ? d.substring(0, last) : d;
+                    boolean music = pkg.contains("spotify") || pkg.contains("music") || pkg.contains("deezer");
+                    int cut = music ? head.indexOf(", ") : head.lastIndexOf(", ");
+                    title = cut > 0 ? head.substring(0, cut) : head;
+                    sub = cut > 0 ? head.substring(cut + 2) : null;
                 } else if (t.startsWith("Sessions Stack") && pkg != null) {
                     add(out, self, pkg, title, sub, state, pos, updated);
                     pkg = null;
