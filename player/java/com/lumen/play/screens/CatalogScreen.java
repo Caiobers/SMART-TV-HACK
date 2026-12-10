@@ -23,6 +23,7 @@ import com.lumen.play.data.Store;
 import com.lumen.play.data.Users;
 import com.lumen.play.design.Art;
 import com.lumen.play.design.Cards;
+import com.lumen.play.design.CatSearch;
 import com.lumen.play.design.FocusCard;
 import com.lumen.play.design.GlassButton;
 import com.lumen.play.design.NavBar;
@@ -49,6 +50,7 @@ public final class CatalogScreen implements Screen {
     private final ListView cats;
     private final GridView grid;
     private final CatAdapter catAdapter = new CatAdapter();
+    private final CatSearch catSearch;
     private GridAdapter gridAdapter;
     private final FrameLayout empty;
     private final TextView emptyTitle, emptyBody;
@@ -79,10 +81,8 @@ public final class CatalogScreen implements Screen {
         cats.setPadding(Theme.dp(8), Theme.dp(8), Theme.dp(8), Theme.dp(8));
         cats.setClipToPadding(false);
         cats.setAdapter(catAdapter);
-        FrameLayout cf = new FrameLayout(c);
-        cf.setBackground(Theme.glass(0x8C16161B, Theme.RIM, Theme.R_PANEL));
-        cf.setPadding(Theme.dp(4), Theme.dp(6), Theme.dp(4), Theme.dp(6));
-        cf.addView(cats, new FrameLayout.LayoutParams(-1, -1));
+        catSearch = new CatSearch(c, cats, this::showCats);
+        View cf = CatSearch.column(c, catSearch, cats);
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(Theme.dp(230), -1);
         cl.bottomMargin = Theme.dp(28);
         body.addView(cf, cl);
@@ -133,6 +133,7 @@ public final class CatalogScreen implements Screen {
         cats.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
+                if (!cats.hasFocus()) return; // a lista mudou pela busca: não troca a grade sozinha
                 pendingCat = pos;
                 cats.removeCallbacks(applyCat);
                 cats.postDelayed(applyCat, 220);
@@ -193,6 +194,14 @@ public final class CatalogScreen implements Screen {
         loadItems();
     };
 
+    /** Mostra a lista de categorias (completa ou filtrada) mantendo a categoria atual marcada. */
+    private void showCats(List<String[]> list, boolean filtering) {
+        catAdapter.set(list);
+        int sel = filtering && list.size() > 2 ? 2 : 0;
+        if (!filtering) for (int i = 0; i < list.size(); i++) if (list.get(i)[0].equals(currentCid)) sel = i;
+        cats.setSelection(sel);
+    }
+
     private String label() { return Db.SERIES.equals(kind) ? "séries" : "filmes"; }
 
     private void load() {
@@ -213,14 +222,16 @@ public final class CatalogScreen implements Screen {
             Bg.ui(() -> {
                 favs.clear();
                 favs.addAll(f);
-                catAdapter.set(list);
                 showEmpty(total == 0);
-                if (total == 0) return;
+                if (total == 0) {
+                    catSearch.setAll(list, 2);
+                    return;
+                }
                 if (f.isEmpty() && Db.CAT_FAV.equals(currentCid)) currentCid = Db.CAT_ALL;
-                int sel = 0;
-                for (int i = 0; i < list.size(); i++) if (list.get(i)[0].equals(currentCid)) sel = i;
-                currentCid = list.get(sel)[0];
-                cats.setSelection(sel);
+                boolean found = false;
+                for (String[] it : list) if (it[0].equals(currentCid)) found = true;
+                if (!found) currentCid = Db.CAT_ALL;
+                catSearch.setAll(list, 2);
                 loadItems();
             });
         });
@@ -273,7 +284,7 @@ public final class CatalogScreen implements Screen {
         Media m = at(pos);
         if (m == null) return;
         if (Db.SERIES.equals(kind)) host.openSeries(m);
-        else host.playVod(m);
+        else host.openMovie(m);
     }
 
     private void toggleFav(int pos) {
@@ -409,6 +420,7 @@ public final class CatalogScreen implements Screen {
 
     @Override
     public boolean onBack() {
+        if ((cats.hasFocus() || catSearch.hasFocus()) && catSearch.clear()) return true;
         if (grid.hasFocus()) {
             cats.requestFocus();
             return true;

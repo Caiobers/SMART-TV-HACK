@@ -15,6 +15,7 @@ public class GlassButton extends TextView {
     private final GradientDrawable bg;
     private ValueAnimator va;
     private float amt;
+    private boolean on;
 
     public GlassButton(Context c, CharSequence label) {
         super(c);
@@ -35,10 +36,35 @@ public class GlassButton extends TextView {
 
     private void setAmt(float a) {
         amt = a;
-        bg.setColor(Theme.lerp(0x40FFFFFF, 0xFFFFFFFF, a));
-        bg.setStroke(Theme.hairline(), Theme.lerp(0x2EFFFFFF, 0xFFFFFFFF, a));
-        setTextColor(Theme.lerp(Theme.TEXT, Theme.ON_LIGHT, a));
+        bg.setColor(Theme.lerp(on ? 0x8CFFFFFF : 0x40FFFFFF, 0xFFFFFFFF, a));
+        bg.setStroke(on ? Theme.dp(1.5f) : Theme.hairline(), Theme.lerp(on ? 0xFFFFFFFF : 0x2EFFFFFF, 0xFFFFFFFF, a));
+        int fg = Theme.lerp(Theme.TEXT, Theme.ON_LIGHT, a);
+        setTextColor(fg);
+        for (android.graphics.drawable.Drawable d : getCompoundDrawablesRelative()) if (d != null) d.setTint(fg);
     }
+
+    /** Ícone à esquerda do texto (ou sozinho, em botão redondo), na cor do texto. */
+    public GlassButton icon(String svg, int sizeDp) {
+        android.graphics.drawable.Drawable d = Icons.get(svg);
+        d.setBounds(0, 0, Theme.dp(sizeDp), Theme.dp(sizeDp));
+        setCompoundDrawablesRelative(d, null, null, null);
+        CharSequence t = getText();
+        if (t == null || t.length() == 0) {
+            setPadding(Theme.dp(13), Theme.dp(13), Theme.dp(13), Theme.dp(13));
+        } else {
+            setCompoundDrawablePadding(Theme.dp(8));
+        }
+        setAmt(amt);
+        return this;
+    }
+
+    /** Estado ligado (ex.: "Gostei" marcado): vidro mais claro e borda branca. */
+    public void setOn(boolean v) {
+        on = v;
+        setAmt(amt);
+    }
+
+    public boolean isOn() { return on; }
 
     @Override
     protected void onFocusChanged(boolean focused, int direction, Rect previous) {

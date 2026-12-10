@@ -17,6 +17,7 @@ import android.widget.TextView;
 import com.lumen.play.data.Db;
 import com.lumen.play.data.Media;
 import com.lumen.play.data.Sync;
+import com.lumen.play.design.Actions;
 import com.lumen.play.design.Art;
 import com.lumen.play.design.Cards;
 import com.lumen.play.design.GlassButton;
@@ -43,6 +44,8 @@ public final class SeriesScreen implements Screen {
     private final Map<String, List<Media>> bySeason = new LinkedHashMap<>();
     private final Map<String, Long> progress = new java.util.HashMap<>();
     private GlassButton firstSeason;
+    private final Actions actions;
+    private final List<Media> allEps = new ArrayList<>();
 
     public SeriesScreen(Context ctx, Host host, Media s) {
         this.c = ctx;
@@ -64,10 +67,13 @@ public final class SeriesScreen implements Screen {
         body.setOrientation(LinearLayout.HORIZONTAL);
         body.setPadding(Theme.dp(Theme.EDGE), Theme.dp(48), Theme.dp(Theme.EDGE - 20), Theme.dp(28));
         body.setClipChildren(false);
+        body.setClipToPadding(false);
         root.addView(body, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout left = new LinearLayout(c);
         left.setOrientation(LinearLayout.VERTICAL);
+        left.setClipChildren(false);
+        left.setClipToPadding(false);
         FrameLayout poster = new FrameLayout(c);
         poster.setBackground(new Art(Art.POSTER, s.seed, s.title));
         poster.setClipToOutline(true);
@@ -89,13 +95,20 @@ public final class SeriesScreen implements Screen {
         meta = Theme.text(c, "", Theme.T_CAPTION + 1, Theme.TEXT2, Theme.MED);
         meta.setSingleLine(false);
         left.addView(meta, lp(-1, 8));
+        actions = new Actions(c, true);
+        left.addView(actions, lp(-2, 16));
+        actions.play.setOnClickListener(v -> {
+            Media e = nextEpisode();
+            if (e != null) playEpisode(e);
+        });
+        actions.bind(s.skey, Db.SERIES, host::hint);
         plot = Theme.text(c, "", Theme.T_CAPTION + 1, Theme.TEXT2, Theme.REG);
         plot.setSingleLine(false);
         plot.setMaxLines(7);
         plot.setEllipsize(TextUtils.TruncateAt.END);
         plot.setLineSpacing(Theme.dp(2), 1f);
         left.addView(plot, lp(-1, 12));
-        body.addView(left, new LinearLayout.LayoutParams(Theme.dp(260), -1));
+        body.addView(left, new LinearLayout.LayoutParams(Theme.dp(320), -1));
 
         LinearLayout right = new LinearLayout(c);
         right.setOrientation(LinearLayout.VERTICAL);
@@ -126,18 +139,34 @@ public final class SeriesScreen implements Screen {
         rl.leftMargin = Theme.dp(36);
         body.addView(right, rl);
 
-        list.setOnItemClickListener((p, v, pos, id) -> {
-            Media e = adapter.get(pos);
-            Media play = new Media(Media.EPISODE, e.id, series.title);
-            play.skey = e.skey;
-            play.dbKind = Db.EPISODE;
-            play.url = e.url;
-            play.subtitle = e.subtitle + "  " + e.title;
-            play.poster = e.poster != null ? e.poster : series.poster;
-            host.playVod(play);
-        });
+        list.setOnItemClickListener((p, v, pos, id) -> playEpisode(adapter.get(pos)));
 
         load();
+    }
+
+    /** O último episódio começado (para continuar); senão o primeiro da série. */
+    private Media nextEpisode() {
+        if (allEps.isEmpty()) return null;
+        int last = -1;
+        for (int i = 0; i < allEps.size(); i++) if (progress.containsKey(allEps.get(i).skey)) last = i;
+        return allEps.get(Math.max(0, last));
+    }
+
+    private void updatePlayLabel() {
+        Media e = nextEpisode();
+        if (e == null) return;
+        boolean started = progress.containsKey(e.skey);
+        actions.setPlayLabel((started ? "Continuar " : "Assistir ") + (e.subtitle == null ? "" : e.subtitle.replace(" · ", "")));
+    }
+
+    private void playEpisode(Media e) {
+        Media play = new Media(Media.EPISODE, e.id, series.title);
+        play.skey = e.skey;
+        play.dbKind = Db.EPISODE;
+        play.url = e.url;
+        play.subtitle = e.subtitle + "  " + e.title;
+        play.poster = e.poster != null ? e.poster : series.poster;
+        host.playVod(play);
     }
 
     private static LinearLayout.LayoutParams lp(int w, int topDp) {
@@ -192,8 +221,11 @@ public final class SeriesScreen implements Screen {
                     b.setOnClickListener(v -> list.requestFocus());
                     if (firstSeason == null) firstSeason = b;
                 }
+                allEps.clear();
+                allEps.addAll(fe);
+                updatePlayLabel();
                 adapter.set(bySeason.values().iterator().next());
-                list.requestFocus();
+                actions.play.requestFocus();
             });
         });
     }
@@ -271,7 +303,7 @@ public final class SeriesScreen implements Screen {
 
     @Override public View view() { return root; }
 
-    @Override public View defaultFocus() { return adapter.getCount() > 0 ? list : root; }
+    @Override public View defaultFocus() { return actions.play; }
 
     @Override
     public boolean onBack() {

@@ -91,11 +91,27 @@ player/
 - **Busca**: letras e números em grade; não precisa de acento ("acao" acha "Ação"). Segure ⌫ para limpar.
   Um teclado USB/Bluetooth também digita direto.
 - **Ajustes → Listas**: troque de lista, adicione outra ou remova a atual (pede confirmação).
+- Abas: Início, Minha Lista, Busca, Filmes, Séries, TV ao Vivo e Ajustes.
+- **Ao abrir**: "Quem está assistindo?" (Caio, Luana…). Cada pessoa tem Minha Lista, favoritos,
+  histórico e Gostei/Não gostei próprios. Gerencie em **Ajustes → Pessoas**.
+- **Minha Lista** (aba): Continuar Assistindo, Séries e Filmes guardados. Segurar OK tira da lista.
+- **Filmes/TV ao Vivo**: o campo **Buscar categoria** no topo da coluna filtra enquanto você digita
+  (sem acento, por palavras). **↓** entra na lista; **Voltar** limpa a busca.
+- **Página do filme/série**: sinopse do servidor (quando houver), **Assistir/Continuar**, **Minha Lista**,
+  **Gostei** e **Não gostei**.
+- **TV ao Vivo**: parar num canal começa a prévia no quadro da direita (usa uma conexão do plano).
+- **Ajustes**: Atualizar dados, idioma preferido de áudio/legenda, estilo das legendas,
+  controle parental com PIN (esconde categorias adultas) e limpar histórico.
+
+### Continuar Assistindo na tela inicial da TV
+Filmes e episódios começados vão para o **Watch Next** do Android TV (a fileira "Continuar assistindo"
+da TV e o Continue Assistindo do launcher Lumen). O clique abre direto no player, de onde parou,
+já com a pessoa certa. Ao terminar o vídeo ou tirar do Continuar Assistindo, o item sai de lá também.
 
 ### No player
 - Ao vivo: **↑/↓** ou **CH+/CH−** trocam de canal, **←** abre a lista de canais, **OK** mostra as informações.
 - Filmes e episódios: **←/→** voltam/avançam (acelera se segurar), **OK** pausa, retoma de onde parou.
-- **Menu** (ou segurar OK): áudio e legendas. As barras somem sozinhas em 3 s.
+- Áudio e legendas: **↓** (filmes) ou **OK** duas vezes (ao vivo), e também **Menu**. As barras somem sozinhas em 3 s.
 - **Home** com vídeo tocando vai para o miniplayer (PiP), se a TV permitir. TVs marcadas como pouca RAM
   (`low_ram`, caso da Philips) normalmente não têm PiP: aí a opção nem aparece e o Home só sai do player.
 

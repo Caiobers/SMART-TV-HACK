@@ -30,6 +30,8 @@ public interface Screen {
         void playVod(Media m);
         /** Abre a página de uma série (temporadas e episódios). */
         void openSeries(Media m);
+        /** Abre a página de um filme (sinopse, Assistir, Minha Lista, Gostei/Não gostei). */
+        void openMovie(Media m);
 
         /** Troca para outra lista/perfil (id de {@link com.lumen.play.data.Profiles}); null cria uma nova. */
         void switchProfile(String id);

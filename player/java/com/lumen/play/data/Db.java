@@ -54,7 +54,7 @@ public final class Db extends SQLiteOpenHelper {
         instProfile = null;
     }
 
-    private Db(Context c, String name) { super(c, name, null, 5); }
+    private Db(Context c, String name) { super(c, name, null, 6); }
 
     @Override
     public void onConfigure(SQLiteDatabase db) {
@@ -75,6 +75,12 @@ public final class Db extends SQLiteOpenHelper {
         db.execSQL("CREATE INDEX item_added ON item (kind, added)");
         createProg(db);
         createUserTables(db);
+        createRate(db);
+    }
+
+    /** v6: Gostei (1) / Não gostei (-1) de cada pessoa. */
+    private static void createRate(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS rate (usr TEXT NOT NULL, skey TEXT NOT NULL, val INTEGER, ts INTEGER, PRIMARY KEY (usr, skey))");
     }
 
     /** v4: favoritos e histórico por pessoa (usr). */
@@ -111,6 +117,7 @@ public final class Db extends SQLiteOpenHelper {
                 }
             }
         }
+        if (oldV < 6) createRate(db);
     }
 
     /** Guia de programação (XMLTV): só dos canais da lista e de poucas horas atrás até ~1 dia e meio à frente. */
@@ -329,10 +336,22 @@ public final class Db extends SQLiteOpenHelper {
         db.insertWithOnConflict("hist", null, v, SQLiteDatabase.CONFLICT_REPLACE);
         db.execSQL("DELETE FROM hist WHERE usr=? AND skey NOT IN (SELECT skey FROM hist WHERE usr=? ORDER BY ts DESC LIMIT 300)",
                 new Object[] {u(), u()});
+        if (app != null && (VOD.equals(kind) || EPISODE.equals(kind))) {
+            com.lumen.play.util.WatchNext.publish(app, u(), skey, EPISODE.equals(kind), name, sub, logo, pos, dur);
+        }
     }
 
     public void removeHistory(String skey) {
         getWritableDatabase().delete("hist", "usr=? AND skey=?", new String[] {u(), skey});
+        if (app != null) com.lumen.play.util.WatchNext.remove(app, skey);
+    }
+
+    /** Tira do Watch Next da TV os itens do histórico que vão ser apagados. */
+    private void unpublish(String where, String[] args) {
+        if (app == null) return;
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT skey FROM hist WHERE " + where, args)) {
+            while (c.moveToNext()) com.lumen.play.util.WatchNext.remove(app, c.getString(0));
+        }
     }
 
     /** Posição salva (ms) de um filme/episódio, ou 0 se não vale retomar. */
@@ -373,13 +392,54 @@ public final class Db extends SQLiteOpenHelper {
         return out;
     }
 
+    /** Um item do histórico da pessoa ativa como Media (para retomar pelo Watch Next), ou null. */
+    public Media historyItem(String skey) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT skey, kind, name, sub, logo, url, pos, dur FROM hist WHERE usr=? AND skey=?",
+                new String[] {u(), skey})) {
+            if (!c.moveToFirst()) return null;
+            Media m = new Media(EPISODE.equals(c.getString(1)) ? Media.EPISODE : Media.MOVIE, skey.hashCode(), c.getString(2));
+            m.skey = skey;
+            m.dbKind = c.getString(1);
+            m.subtitle = c.getString(3);
+            m.poster = c.getString(4);
+            m.url = c.getString(5);
+            m.resumeMs = c.getLong(6);
+            return m;
+        }
+    }
+
     /** Apaga o histórico da pessoa ativa: kinds = "vod", "episode", "live". */
     public void clearHistory(String... kinds) {
-        for (String k : kinds) getWritableDatabase().delete("hist", "usr=? AND kind=?", new String[] {u(), k});
+        for (String k : kinds) {
+            unpublish("usr=? AND kind=?", new String[] {u(), k});
+            getWritableDatabase().delete("hist", "usr=? AND kind=?", new String[] {u(), k});
+        }
+    }
+
+    /** Avaliação da pessoa ativa: 1 gostei, -1 não gostei, 0 nada. */
+    public int rating(String skey) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT val FROM rate WHERE usr=? AND skey=?", new String[] {u(), skey})) {
+            return c.moveToFirst() ? c.getInt(0) : 0;
+        }
+    }
+
+    /** Grava a avaliação (0 apaga). */
+    public void setRating(String skey, int val) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.delete("rate", "usr=? AND skey=?", new String[] {u(), skey});
+        if (val == 0) return;
+        ContentValues v = new ContentValues();
+        v.put("usr", u());
+        v.put("skey", skey);
+        v.put("val", val);
+        v.put("ts", System.currentTimeMillis());
+        db.insert("rate", null, v);
     }
 
     void clearUser(String usr) {
+        unpublish("usr=?", new String[] {usr});
         getWritableDatabase().delete("hist", "usr=?", new String[] {usr});
+        getWritableDatabase().delete("rate", "usr=?", new String[] {usr});
         getWritableDatabase().delete("fav", "usr=?", new String[] {usr});
     }
 

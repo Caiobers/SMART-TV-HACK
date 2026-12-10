@@ -255,7 +255,7 @@ public final class SearchScreen implements Screen {
             Cards.Slot slot = kind == 0 ? Cards.channel(c, m) : Cards.poster(c, m);
             slot.card.setOnClickListener(v -> {
                 if (kind == 0) host.playChannel(Db.CAT_ALL, m.id);
-                else if (kind == 1) host.playVod(m);
+                else if (kind == 1) host.openMovie(m);
                 else host.openSeries(m);
             });
             s.add(slot);

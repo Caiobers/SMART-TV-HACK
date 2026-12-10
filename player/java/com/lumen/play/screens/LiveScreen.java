@@ -23,6 +23,7 @@ import com.lumen.play.data.Store;
 import com.lumen.play.data.Sync;
 import com.lumen.play.design.Art;
 import com.lumen.play.design.Cards;
+import com.lumen.play.design.CatSearch;
 import com.lumen.play.design.GlassButton;
 import com.lumen.play.design.NavBar;
 import com.lumen.play.design.Theme;
@@ -49,6 +50,7 @@ public final class LiveScreen implements Screen {
     private final LinearLayout body;
     private final ListView cats, chans;
     private final CatAdapter catAdapter = new CatAdapter();
+    private final CatSearch catSearch;
     private ChanAdapter chanAdapter;
     private final FrameLayout empty;
     private final TextView emptyTitle, emptyBody;
@@ -78,7 +80,8 @@ public final class LiveScreen implements Screen {
         // categorias
         cats = list();
         cats.setAdapter(catAdapter);
-        body.addView(column(cats), new LinearLayout.LayoutParams(Theme.dp(230), -1));
+        catSearch = new CatSearch(c, cats, this::showCats);
+        body.addView(CatSearch.column(c, catSearch, cats), new LinearLayout.LayoutParams(Theme.dp(230), -1));
         // canais
         chanAdapter = new ChanAdapter();
         chans = list();
@@ -178,6 +181,7 @@ public final class LiveScreen implements Screen {
         cats.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
+                if (!cats.hasFocus()) return; // a lista mudou pela busca: não troca os canais sozinha
                 pendingCat = pos;
                 cats.removeCallbacks(applyCat);
                 cats.postDelayed(applyCat, 220);
@@ -247,6 +251,14 @@ public final class LiveScreen implements Screen {
         return f;
     }
 
+    /** Mostra a lista de categorias (completa ou filtrada) mantendo a categoria atual marcada. */
+    private void showCats(List<String[]> list, boolean filtering) {
+        catAdapter.set(list);
+        int sel = filtering && list.size() > 3 ? 3 : 0;
+        if (!filtering) for (int i = 0; i < list.size(); i++) if (list.get(i)[0].equals(currentCid)) sel = i;
+        cats.setSelection(sel);
+    }
+
     private final Runnable applyCat = () -> {
         if (pendingCat < 0 || pendingCat >= catAdapter.getCount()) return;
         String cid = catAdapter.cid(pendingCat);
@@ -277,14 +289,16 @@ public final class LiveScreen implements Screen {
             Bg.ui(() -> {
                 favs.clear();
                 favs.addAll(f);
-                catAdapter.set(list);
                 showEmpty(total == 0);
-                if (total == 0) return;
+                if (total == 0) {
+                    catSearch.setAll(list, 3);
+                    return;
+                }
                 if (f.isEmpty() && Db.CAT_FAV.equals(currentCid)) currentCid = Db.CAT_ALL;
-                int sel = 0;
-                for (int i = 0; i < list.size(); i++) if (list.get(i)[0].equals(currentCid)) sel = i;
-                currentCid = list.get(sel)[0];
-                cats.setSelection(sel);
+                boolean found = false;
+                for (String[] it : list) if (it[0].equals(currentCid)) found = true;
+                if (!found) currentCid = Db.CAT_ALL;
+                catSearch.setAll(list, 3);
                 loadChannels();
             });
         });
@@ -498,6 +512,7 @@ public final class LiveScreen implements Screen {
 
     @Override
     public boolean onBack() {
+        if ((cats.hasFocus() || catSearch.hasFocus()) && catSearch.clear()) return true;
         if (chans.hasFocus()) {
             cats.requestFocus();
             return true;

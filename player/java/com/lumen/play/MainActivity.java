@@ -23,6 +23,8 @@ import com.lumen.play.design.Theme;
 import com.lumen.play.screens.CatalogScreen;
 import com.lumen.play.screens.HomeScreen;
 import com.lumen.play.screens.LiveScreen;
+import com.lumen.play.screens.MyListScreen;
+import com.lumen.play.screens.MovieScreen;
 import com.lumen.play.screens.SearchScreen;
 import com.lumen.play.screens.WhoScreen;
 import com.lumen.play.screens.PinScreen;
@@ -30,6 +32,7 @@ import com.lumen.play.screens.Screen;
 import com.lumen.play.screens.SeriesScreen;
 import com.lumen.play.screens.SettingsScreen;
 import com.lumen.play.util.Bg;
+import com.lumen.play.util.WatchNext;
 
 /** Casca do app: fundo ambiente, barra de abas flutuante, a tela da aba atual e a sincronização da lista. */
 public final class MainActivity extends Activity implements Screen.Host, NavBar.Listener {
@@ -87,7 +90,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
             refreshGuide(false);
         }
         handleIntent(getIntent());
-        if (b == null && !getIntent().getBooleanExtra("sameUser", false) && !getIntent().getBooleanExtra("configured", false)
+        if (b == null && !WatchNext.ACTION_RESUME.equals(getIntent().getAction()) && !getIntent().getBooleanExtra("sameUser", false) && !getIntent().getBooleanExtra("configured", false)
                 && Users.askOnStart(this) && Store.configured(this)) chooseUser();
     }
 
@@ -126,6 +129,10 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
 
     /** Vindo do configurar-player.ps1 (via ConfigActivity): mostra Ajustes e baixa a lista nova. */
     private void handleIntent(Intent i) {
+        if (i != null && WatchNext.ACTION_RESUME.equals(i.getAction())) {
+            resumeFromHome(i);
+            return;
+        }
         if (i == null || !i.getBooleanExtra("configured", false)) return;
         i.removeExtra("configured");
         closeOverlay();
@@ -135,12 +142,37 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         sync();
     }
 
+    /** Clique no "Continuar assistindo" da tela inicial da TV: troca para a pessoa dona do item e retoma. */
+    private void resumeFromHome(Intent i) {
+        String key = i.getStringExtra(WatchNext.EXTRA_KEY), usr = i.getStringExtra(WatchNext.EXTRA_USER);
+        if (key == null) return;
+        if (usr != null && Users.all(this).contains(usr) && !usr.equals(Users.active(this))) {
+            Users.setActive(this, usr);
+            refreshAll();
+        }
+        closeOverlay();
+        Bg.run(() -> {
+            com.lumen.play.data.Media m = Db.get(this).historyItem(key);
+            Bg.ui(() -> {
+                if (m == null) {
+                    WatchNext.remove(this, key);
+                    hint("Este vídeo não está mais na sua lista.");
+                } else {
+                    playVod(m);
+                }
+            });
+        });
+    }
+
     private Screen screen(int i) {
         if (screens[i] != null) return screens[i];
         Screen s;
         switch (i) {
             case NavBar.HOME:
                 s = new HomeScreen(this, this);
+                break;
+            case NavBar.MYLIST:
+                s = new MyListScreen(this, this);
                 break;
             case NavBar.LIVE:
                 s = new LiveScreen(this, this);
@@ -331,6 +363,11 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     }
 
     @Override
+    public void openMovie(Media m) {
+        showOverlay(new MovieScreen(this, this, m));
+    }
+
+    @Override
     public void openSeries(Media m) {
         showOverlay(new SeriesScreen(this, this, m));
     }
@@ -406,6 +443,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     protected void onResume() {
         super.onResume();
         if (current != null) current.onShow();
+        if (overlay != null) overlay.onShow();
     }
 
     @Override
