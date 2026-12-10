@@ -38,7 +38,7 @@ final class ContinueRepo {
         "last_engagement_time_utc_millis", "browsable", "poster_art_aspect_ratio", "thumbnail_aspect_ratio",
     };
     private static final String[] IPTV_HINTS = {
-        "iptv", "omniplay", "omni play", "tivimate", "smarters", "xciptv", "ottplayer", "perfect player", "perfectplayer", "m3u", "sparkle",
+        "omniplay", "omni play", "iptv", "tivimate", "smarters", "xciptv", "ottplayer", "perfect player", "perfectplayer", "m3u", "sparkle",
     };
 
     static final class Item {
@@ -57,25 +57,8 @@ final class ContinueRepo {
         readWatchNext(c, out);
         Map<String, Long> usage = usage(c);
 
-        if (out.isEmpty() && !usage.isEmpty()) {
-            List<Map.Entry<String, Long>> es = new ArrayList<>(usage.entrySet());
-            Collections.sort(es, (a, b) -> Long.compare(b.getValue(), a.getValue()));
-            String self = c.getPackageName();
-            for (Map.Entry<String, Long> e : es) {
-                if (out.size() >= 8) break;
-                String p = e.getKey();
-                if (p.equals(self) || p.equals(iptvPkg) || p.contains("settings") || p.contains("launcher")) continue;
-                AppRepo.App a = AppRepo.get(p);
-                if (a == null) continue;
-                Item it = new Item();
-                it.kind = RECENT;
-                it.pkg = p;
-                it.title = a.label;
-                it.subtitle = "Aberto recentemente";
-                it.when = e.getValue();
-                out.add(it);
-            }
-        }
+        // Só conteúdo (filmes, séries, vídeos) do Watch Next + o card do IPTV.
+        // Apps recentes e a TV ao vivo/aberta não entram na fileira.
 
         AppRepo.App iptv = AppRepo.get(iptvPkg);
         if (iptv != null) {
@@ -107,6 +90,7 @@ final class ContinueRepo {
                 Item it = new Item();
                 it.kind = WATCH_NEXT;
                 it.pkg = cur.getString(0);
+                if (isLiveTv(it.pkg)) continue;
                 it.title = cur.getString(1);
                 if (it.title == null || !seen.add(it.pkg + "|" + it.title)) continue;
 
@@ -172,10 +156,21 @@ final class ContinueRepo {
         return m;
     }
 
+    /** TV ao vivo / TV aberta (app de TV do sistema e da Philips): fora do Continue Assistindo. */
+    static boolean isLiveTv(String pkg) {
+        if (pkg == null) return false;
+        return pkg.startsWith("org.droidtv.") || pkg.equals("com.google.android.tv") || pkg.equals("com.android.tv")
+                || pkg.startsWith("com.mediatek.wwtv") || pkg.contains("livetv") || pkg.contains("tvplayer");
+    }
+
     static String detectIptv() {
-        for (AppRepo.App a : AppRepo.all()) {
-            String s = (a.pkg + " " + a.label).toLowerCase(Locale.ROOT);
-            for (String h : IPTV_HINTS) if (s.contains(h)) return a.pkg;
+        // Percorre as dicas na ordem (Omniplay antes de "iptv" genérico) e ignora a TV ao vivo do sistema.
+        for (String h : IPTV_HINTS) {
+            for (AppRepo.App a : AppRepo.all()) {
+                if (isLiveTv(a.pkg)) continue;
+                String s = (a.pkg + " " + a.label).toLowerCase(Locale.ROOT);
+                if (s.contains(h)) return a.pkg;
+            }
         }
         return null;
     }

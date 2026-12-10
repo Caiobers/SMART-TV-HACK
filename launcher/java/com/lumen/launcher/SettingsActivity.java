@@ -382,7 +382,7 @@ public class SettingsActivity extends Activity {
         nav("Histórico de uso (fallback)", usage ? "Concedido" : "Pendente", () -> system("android.settings.USAGE_ACCESS_SETTINGS"));
         note("O script scripts\\02-install.ps1 concede READ_EPG_DATA e o histórico de uso via ADB. "
                 + "Em muitas TVs o Android só entrega a lista Watch Next de outros apps ao launcher de fábrica "
-                + "(permissão privilegiada); nesse caso a fileira mostra seus apps recentes e o card do IPTV.");
+                + "(permissão privilegiada); nesse caso a fileira mostra só o card do IPTV.");
     }
 
     private void iptvPage() {
