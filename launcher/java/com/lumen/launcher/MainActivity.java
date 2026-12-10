@@ -532,9 +532,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
                 if (a != null) dockRow.addView(tile(appCard(a, DW, DH), a.label, tok, true));
             }
         }
-        dockRow.addView(divider());
-        dockRow.addView(tile(glyphCard(Glyph.GRID, v -> openDrawer()), "Todos os apps", "@drawer", false));
-        dockRow.addView(tile(glyphCard(Glyph.GEAR, v -> openSettings(null)), "Ajustes", "@settings", false));
+        // Gaveta (↓) e Ajustes (1º item da gaveta) não ficam mais na prateleira.
         buildPeek();
 
         if (had || focusToken != null && root.findFocus() == null) {
@@ -683,17 +681,6 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         return null;
     }
 
-    private View divider() {
-        View d = new View(this);
-        d.setBackgroundColor(0x33FFFFFF);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.max(1, Ui.dp(1)), Ui.dp(52));
-        lp.topMargin = Ui.dp((DH - 52) / 2f);
-        lp.setMarginEnd(Ui.dp(GAP));
-        lp.setMarginStart(Ui.dp(12));
-        d.setLayoutParams(lp);
-        return d;
-    }
-
     private void dockMenu(String token) {
         boolean ps = Prefs.PS_TOKEN.equals(token);
         AppRepo.App app = ps ? null : AppRepo.get(token);
@@ -834,7 +821,8 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
 
         LinearLayout row = null;
         View toFocus = null;
-        for (int i = 0; i < list.size(); i++) {
+        int total = list.size() + 1; // +1 = Ajustes do Lumen no começo
+        for (int i = 0; i < total; i++) {
             if (i % COLS == 0) {
                 row = new LinearLayout(this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
@@ -843,7 +831,11 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
                 row.setPadding(0, Ui.dp(20), 0, Ui.dp(4));
                 drawerList.addView(row);
             }
-            AppRepo.App a = list.get(i);
+            if (i == 0) {
+                row.addView(settingsTile());
+                continue;
+            }
+            AppRepo.App a = list.get(i - 1);
             View t = drawerTile(a, i < COLS);
             row.addView(t);
             if (a.pkg.equals(focusPkg)) toFocus = t;
@@ -889,6 +881,41 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
                 return false;
             });
         }
+        LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        wp.setMarginEnd(Ui.dp(24));
+        w.setLayoutParams(wp);
+        return w;
+    }
+
+    private View settingsTile() {
+        FocusCard card = new FocusCard(this, 16);
+        card.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(AW), Ui.dp(AH)));
+        card.setFill(0x332A2F3A, 0x55FFFFFF);
+        ImageView iv = new ImageView(this);
+        iv.setImageDrawable(new Glyph(Glyph.GEAR, Ui.WHITE));
+        card.addView(iv, new FrameLayout.LayoutParams(Ui.dp(34), Ui.dp(34), Gravity.CENTER));
+        card.setOnClickListener(v -> openSettings(null));
+        LinearLayout w = new LinearLayout(this);
+        w.setOrientation(LinearLayout.VERTICAL);
+        w.setGravity(Gravity.CENTER_HORIZONTAL);
+        w.setClipChildren(false);
+        w.addView(card);
+        TextView label = Ui.text(this, "Ajustes", 13, Ui.TEXT2, Ui.MED);
+        label.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(AW), WRAP);
+        lp.topMargin = Ui.dp(12);
+        w.addView(label, lp);
+        card.setOnFocusChangeListener((v, f) -> {
+            label.setTextColor(f ? Ui.WHITE : Ui.TEXT2);
+            label.animate().translationY(f ? Ui.dp(3) : 0f).setDuration(Ui.DUR).setInterpolator(Ui.OUT).start();
+        });
+        card.setOnKeyListener((v, code, e) -> {
+            if (code == KeyEvent.KEYCODE_DPAD_UP && e.getAction() == KeyEvent.ACTION_DOWN) {
+                closeDrawer();
+                return true;
+            }
+            return false;
+        });
         LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(WRAP, WRAP);
         wp.setMarginEnd(Ui.dp(24));
         w.setLayoutParams(wp);
