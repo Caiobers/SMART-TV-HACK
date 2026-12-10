@@ -87,6 +87,14 @@ public final class ContinueProvider extends ContentProvider {
 
     @Override public String getType(Uri uri) { return "vnd.android.cursor.dir/vnd.com.lumen.play.continue"; }
     @Override public Uri insert(Uri uri, ContentValues v) { throw new UnsupportedOperationException(); }
-    @Override public int delete(Uri uri, String s, String[] a) { throw new UnsupportedOperationException(); }
+    /** Segurar OK no card da tela inicial: content://com.lumen.play.continue/items/<skey> sai do histórico da pessoa ativa. */
+    @Override
+    public int delete(Uri uri, String s, String[] a) {
+        android.content.Context c = getContext();
+        java.util.List<String> seg = uri.getPathSegments();
+        if (c == null || seg.size() != 2 || !"items".equals(seg.get(0))) return 0;
+        Db.get(c).removeHistory(seg.get(1));
+        return 1;
+    }
     @Override public int update(Uri uri, ContentValues v, String s, String[] a) { throw new UnsupportedOperationException(); }
 }

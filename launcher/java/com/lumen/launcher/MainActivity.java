@@ -580,15 +580,26 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
 
         card.setOnClickListener(v -> openItem(it, v));
         card.setOnKeyListener(contKeys);
-        if (app != null) {
-            card.setOnLongClickListener(v -> {
-                showSheet(app.label, new String[]{"Abrir " + app.label, "Informações do app"}, i -> {
-                    if (i == 0) launch(app, null);
-                    else appInfo(app.pkg);
-                });
-                return true;
+        // Segurar OK: remover o card do Continue Assistindo (e abrir o app / informações).
+        card.setOnLongClickListener(v -> {
+            String[] opts = app == null ? new String[]{"Remover do Continue Assistindo"}
+                    : new String[]{"Remover do Continue Assistindo", "Abrir " + app.label, "Informações do app"};
+            showSheet(it.title, opts, i -> {
+                if (i == 0) {
+                    Context ctx = getApplicationContext();
+                    Bg.run(() -> {
+                        ContinueRepo.remove(ctx, it);
+                        Bg.ui(() -> {
+                            if (isDestroyed()) return;
+                            toast("Removido do Continue Assistindo");
+                            loadContinue(true);
+                        });
+                    });
+                } else if (i == 1) launch(app, null);
+                else appInfo(app.pkg);
             });
-        }
+            return true;
+        });
         return card;
     }
 

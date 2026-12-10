@@ -4,6 +4,7 @@ import android.app.AppOpsManager;
 import android.app.usage.UsageStats;
 import android.app.usage.UsageStatsManager;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
@@ -40,6 +41,7 @@ final class ContinueRepo {
         "package_name", "title", "episode_title", "season_display_number", "episode_display_number",
         "poster_art_uri", "thumbnail_uri", "intent_uri", "last_playback_position_millis", "duration_millis",
         "last_engagement_time_utc_millis", "browsable", "poster_art_aspect_ratio", "thumbnail_aspect_ratio",
+        "internal_provider_id",
     };
     private static final String[] IPTV_HINTS = {
         "omniplay", "omni play", "iptv", "tivimate", "smarters", "xciptv", "ottplayer", "perfect player", "perfectplayer", "m3u", "sparkle",
@@ -47,7 +49,7 @@ final class ContinueRepo {
 
     static final class Item {
         int kind;
-        String pkg, title, subtitle, image, intentUri;
+        String pkg, title, subtitle, image, intentUri, providerId;
         long pos, dur, when;
         boolean playing;
 
@@ -94,7 +96,34 @@ final class ContinueRepo {
                 out.add(idx, it);
             }
         }
-        return out;
+        SharedPreferences hidden = c.getSharedPreferences("continue_hidden", 0);
+        List<Item> shown = new ArrayList<>();
+        for (Item it : out) {
+            // Removido pelo usuário: some até o item mudar (assistiu de novo, abriu o IPTV de novo).
+            long h = hidden.getLong(hideKey(it), Long.MIN_VALUE);
+            if (h != Long.MIN_VALUE && it.when <= h) continue;
+            shown.add(it);
+        }
+        return shown;
+    }
+
+    private static String hideKey(Item it) { return it.kind + "|" + it.pkg + "|" + it.title; }
+
+    /**
+     * Tira um card do Continue Assistindo. O Holos TV apaga do próprio histórico; o histórico de mídia do launcher
+     * apaga a entrada; o resto (Watch Next de outros apps, card do IPTV) fica escondido até ser assistido de novo.
+     */
+    static void remove(Context c, Item it) {
+        if (HOLOS_PKG.equals(it.pkg) && it.providerId != null) {
+            try {
+                c.getContentResolver().delete(Uri.withAppendedPath(HOLOS_URI, Uri.encode(it.providerId)), null, null);
+            } catch (Exception ignored) {
+                // Holos TV antigo (sem remoção): cai no esconder abaixo
+            }
+        }
+        if (it.kind == MEDIA) MediaHistory.remove(c, it.pkg, it.title);
+        long when = it.when == Long.MAX_VALUE ? System.currentTimeMillis() : it.when;
+        c.getSharedPreferences("continue_hidden", 0).edit().putLong(hideKey(it), when).apply();
     }
 
     private static void readWatchNext(Context c, Uri uri, List<Item> out) {
@@ -135,6 +164,7 @@ final class ContinueRepo {
                 it.pos = cur.getLong(8);
                 it.dur = cur.getLong(9);
                 it.when = cur.getLong(10);
+                it.providerId = cur.getString(14);
                 out.add(it);
             }
         } catch (Exception ignored) {

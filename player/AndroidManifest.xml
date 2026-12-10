@@ -64,6 +64,6 @@
             android:name=".util.ContinueProvider"
             android:authorities="com.lumen.play.continue"
             android:exported="true"
-            android:readPermission="com.lumen.play.permission.READ_CONTINUE" />
+            android:permission="com.lumen.play.permission.READ_CONTINUE" />
     </application>
 </manifest>
