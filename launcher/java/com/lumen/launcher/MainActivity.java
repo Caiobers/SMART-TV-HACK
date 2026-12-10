@@ -609,7 +609,13 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         card.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(w), Ui.dp(h)));
         ImageView img = new ImageView(this);
         card.addView(img, new FrameLayout.LayoutParams(MATCH, MATCH));
-        AppRepo.visual(this, a, () -> setAppArt(img, a, h));
+        Drawable own = customLogo(a);
+        if (own != null) {
+            img.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            img.setImageDrawable(own);
+        } else {
+            AppRepo.visual(this, a, () -> setAppArt(img, a, h));
+        }
         card.setOnClickListener(v -> launch(a, v));
         return card;
     }
@@ -636,11 +642,11 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         col.setGravity(Gravity.CENTER);
         ImageView logo = new ImageView(this);
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        Drawable official = psLogo();
+        Drawable official = customLogo("playstation");
         if (official != null) {
             // Logo fornecido pelo usuário em launcher/assets/logos/ (não vem no repositório).
             logo.setImageDrawable(official);
-            col.addView(logo, new LinearLayout.LayoutParams(Ui.dp(DW * 0.62f), Ui.dp(DH * 0.42f)));
+            col.addView(logo, new LinearLayout.LayoutParams(MATCH, MATCH));
         } else {
             logo.setImageDrawable(new Glyph(Glyph.CONTROLLER, Ui.WHITE));
             col.addView(logo, new LinearLayout.LayoutParams(Ui.dp(34), Ui.dp(34)));
@@ -649,36 +655,51 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
             LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(WRAP, WRAP);
             np.topMargin = Ui.dp(6);
             col.addView(name, np);
+            TextView sub = Ui.text(this, inputId == null ? "Escolher entrada" : TvInputs.label(this, inputId), 11, Ui.TEXT3, Ui.REG);
+            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(WRAP, WRAP);
+            sp.topMargin = Ui.dp(2);
+            col.addView(sub, sp);
         }
-        TextView sub = Ui.text(this, inputId == null ? "Escolher entrada" : TvInputs.label(this, inputId), 11, Ui.TEXT3, Ui.REG);
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(WRAP, WRAP);
-        sp.topMargin = Ui.dp(2);
-        col.addView(sub, sp);
         card.addView(col, new FrameLayout.LayoutParams(MATCH, MATCH));
 
         card.setOnClickListener(v -> openPlayStation());
         return card;
     }
 
-    private static Drawable psLogoCache;
-    private static boolean psLogoTried;
+    private static final java.util.Map<String, Drawable> LOGOS = new java.util.HashMap<>();
 
-    /** Procura launcher/assets/logos/playstation.(png|webp|jpg); null se o usuário não colocou o arquivo. */
-    private Drawable psLogo() {
-        if (psLogoTried) return psLogoCache == null ? null : psLogoCache.getConstantState().newDrawable();
-        psLogoTried = true;
-        for (String n : new String[]{"playstation.png", "playstation.webp", "playstation.jpg"}) {
-            try (java.io.InputStream in = getAssets().open("logos/" + n)) {
-                Bitmap b = android.graphics.BitmapFactory.decodeStream(in);
-                if (b != null) {
-                    psLogoCache = new android.graphics.drawable.BitmapDrawable(getResources(), b);
-                    return psLogoCache.getConstantState().newDrawable();
+    /**
+     * Arte própria do usuário em launcher/assets/logos/<nome>.(png|webp|jpg), onde <nome> é o pacote
+     * (ex.: com.spotify.tv.android) ou o nome do app só com letras e números (ex.: spotify, omniplay, playstation).
+     * Os arquivos não vão para o repositório. Retorna null se não houver.
+     */
+    private Drawable customLogo(String key) {
+        if (key == null || key.isEmpty()) return null;
+        Drawable d;
+        if (LOGOS.containsKey(key)) {
+            d = LOGOS.get(key);
+        } else {
+            d = null;
+            for (String ext : new String[]{".png", ".webp", ".jpg"}) {
+                try (java.io.InputStream in = getAssets().open("logos/" + key + ext)) {
+                    Bitmap b = android.graphics.BitmapFactory.decodeStream(in);
+                    if (b != null) {
+                        d = new android.graphics.drawable.BitmapDrawable(getResources(), b);
+                        break;
+                    }
+                } catch (java.io.IOException ignored) {
+                    // não existe nesse formato
                 }
-            } catch (java.io.IOException ignored) {
-                // arquivo ausente: tenta o próximo formato
             }
+            LOGOS.put(key, d);
         }
-        return null;
+        return d == null ? null : d.getConstantState().newDrawable();
+    }
+
+    private Drawable customLogo(AppRepo.App a) {
+        Drawable d = customLogo(a.pkg);
+        if (d == null) d = customLogo(a.label.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]", ""));
+        return d;
     }
 
     private void dockMenu(String token) {

@@ -1,3 +1,4 @@
-Coloque aqui o logo oficial do PlayStation com o nome playstation.png (ou .webp/.jpg).
-Use uma versao branca/monocromatica com fundo transparente, de preferencia ~600 px de largura.
-O arquivo nao vai para o repositorio (marca registrada da Sony); depois de colocar, rode .\build.ps1 e .\scripts\02-install.ps1.
+Arte propria dos cards (opcional). Formato: PNG (ou .webp/.jpg), 5:3, recomendado 600 x 360 px, cantos retos
+(o launcher arredonda sozinho). Nomes aceitos: o nome do app so com letras/numeros minusculos ou o pacote.
+  playstation.png   omniplay.png   youtube.png   spotify.png
+Os arquivos nao vao para o GitHub (.gitignore). Depois de colocar: .\atualizar.ps1

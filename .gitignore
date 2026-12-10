@@ -20,5 +20,6 @@ desktop.ini
 .idea/
 *.log
 
-# Logo do PlayStation fornecido pelo usuario (marca registrada)
-launcher/assets/logos/playstation.*
+# Arte dos cards fornecida pelo usuario (marcas registradas)
+launcher/assets/logos/*
+!launcher/assets/logos/LEIA-ME.txt
