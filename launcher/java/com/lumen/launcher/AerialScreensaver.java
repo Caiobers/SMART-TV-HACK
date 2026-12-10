@@ -86,6 +86,8 @@ final class AerialScreensaver extends FrameLayout implements TextureView.Surface
     private final Random rnd = new Random();
     private final Runnable timeout = this::onTimeout;
 
+    /** Resultado do teste de conexão (vale até o app fechar). */
+    private static volatile boolean probed, useHttp;
     private List<Clip> clips = new ArrayList<>();
     private MediaPlayer mp;
     private Surface surface;
@@ -149,6 +151,13 @@ final class AerialScreensaver extends FrameLayout implements TextureView.Surface
         Context app = act.getApplicationContext();
         Bg.run(() -> {
             List<Clip> l = load(app);
+            if (!l.isEmpty() && !probed) {
+                // Testa uma vez se a TV consegue baixar do servidor da Apple por HTTPS; se não, usa HTTP.
+                String u = l.get(0).url(false);
+                if (!reachable(u)) useHttp = reachable(toHttp(u));
+                probed = true;
+                Log.i(TAG, "protocolo dos vídeos: " + (useHttp ? "http" : "https"));
+            }
             Bg.ui(() -> {
                 if (released) return;
                 clips = l;
@@ -195,6 +204,7 @@ final class AerialScreensaver extends FrameLayout implements TextureView.Surface
         current = c;
         // Depois de uma falha, a próxima tentativa usa H.264 (caso o decodificador HEVC da TV recuse o arquivo).
         String url = failures % 2 == 1 && c.h264 != null ? c.h264 : c.url(want4k);
+        if (useHttp) url = toHttp(url);
         if (url == null) {
             failures++;
             post(this::next);
@@ -333,6 +343,30 @@ final class AerialScreensaver extends FrameLayout implements TextureView.Surface
         }
         Log.i(TAG, l.size() + " vídeos na lista");
         return l;
+    }
+
+    static String toHttp(String u) {
+        return u != null && u.startsWith("https://") ? "http://" + u.substring(8) : u;
+    }
+
+    /** Pede só os 2 primeiros bytes do vídeo e registra o motivo exato de uma falha. */
+    static boolean reachable(String url) {
+        if (url == null) return false;
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(8000);
+            c.setRequestProperty("Range", "bytes=0-1");
+            int code = c.getResponseCode();
+            Log.i(TAG, "teste " + url.substring(0, url.indexOf(':')) + ": HTTP " + code);
+            return code == 200 || code == 206;
+        } catch (Exception e) {
+            Log.w(TAG, "teste " + url.substring(0, url.indexOf(':')) + " falhou: " + e);
+            return false;
+        } finally {
+            if (c != null) c.disconnect();
+        }
     }
 
     static List<Clip> fallback() {
