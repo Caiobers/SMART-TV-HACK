@@ -38,7 +38,7 @@ final class ContinueRepo {
         "last_engagement_time_utc_millis", "browsable", "poster_art_aspect_ratio", "thumbnail_aspect_ratio",
     };
     private static final String[] IPTV_HINTS = {
-        "iptv", "tivimate", "smarters", "xciptv", "ottplayer", "perfect player", "perfectplayer", "m3u", "sparkle",
+        "iptv", "omniplay", "omni play", "tivimate", "smarters", "xciptv", "ottplayer", "perfect player", "perfectplayer", "m3u", "sparkle",
     };
 
     static final class Item {

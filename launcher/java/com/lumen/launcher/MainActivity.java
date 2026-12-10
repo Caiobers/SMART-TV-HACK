@@ -50,6 +50,10 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         "com.spotify.tv.android", "com.apple.atve.androidtv.appletv",
     };
 
+    private static final String[] DOCK_DEFAULT = {
+        "com.google.android.youtube.tv", "com.spotify.tv.android",
+    };
+
     private Prefs prefs;
     private FrameLayout root, drawer, sheet;
     private LinearLayout home, drawerList;
@@ -226,16 +230,29 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         else if (dockRow.getChildCount() > 0) dockRow.getChildAt(0).requestFocus();
     }
 
+    /** Porta HDMI do PlayStation usada como palpite até o usuário escolher outra nos Ajustes. */
+    private static final int PS_DEFAULT_PORT = 1;
+
     private void ensureDefaults() {
         if (prefs.initialized()) return;
+        if (prefs.hdmiInput() == null) {
+            String ps = TvInputs.guess(this, PS_DEFAULT_PORT);
+            if (ps != null) prefs.setHdmiInput(ps);
+        }
+        // Dock padrão: IPTV, YouTube, Spotify e PlayStation (a Gaveta e os Ajustes são atalhos fixos).
         List<String> favs = new ArrayList<>();
-        favs.add(Prefs.PS_TOKEN);
-        for (String p : POPULAR) if (favs.size() < 7 && AppRepo.get(p) != null) favs.add(p);
         String iptv = ContinueRepo.detectIptv();
-        if (iptv != null && !favs.contains(iptv)) favs.add(iptv);
-        for (AppRepo.App a : AppRepo.all()) {
-            if (favs.size() >= 5) break;
-            if (!favs.contains(a.pkg) && !a.pkg.contains("settings")) favs.add(a.pkg);
+        if (iptv != null) favs.add(iptv);
+        for (String p : DOCK_DEFAULT) if (AppRepo.get(p) != null && !favs.contains(p)) favs.add(p);
+        boolean found = !favs.isEmpty();
+        favs.add(Prefs.PS_TOKEN);
+        if (!found) {
+            // Nenhum dos apps esperados: completa com populares e depois com o que houver.
+            for (String p : POPULAR) if (favs.size() < 7 && AppRepo.get(p) != null && !favs.contains(p)) favs.add(p);
+            for (AppRepo.App a : AppRepo.all()) {
+                if (favs.size() >= 5) break;
+                if (!favs.contains(a.pkg) && !a.pkg.contains("settings")) favs.add(a.pkg);
+            }
         }
         prefs.setFavorites(favs);
     }
@@ -573,6 +590,10 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
 
     private void openPlayStation() {
         String id = prefs.hdmiInput();
+        if (id == null) {
+            id = TvInputs.guess(this, PS_DEFAULT_PORT);
+            if (id != null) prefs.setHdmiInput(id);
+        }
         if (id == null) {
             toast("Escolha a entrada HDMI do PlayStation");
             openSettings("hdmi");

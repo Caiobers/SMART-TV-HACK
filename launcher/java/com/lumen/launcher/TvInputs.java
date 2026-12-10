@@ -64,6 +64,23 @@ final class TvInputs {
         return "Entrada salva";
     }
 
+    /**
+     * Palpite inicial para o PlayStation: um dispositivo HDMI-CEC que se identifique como PlayStation;
+     * senão a porta física rotulada "HDMI <porta>". Retorna null se nada casar (o usuário escolhe nos Ajustes).
+     */
+    static String guess(Context c, int port) {
+        List<In> ins = hdmi(c);
+        for (In i : ins) {
+            String l = i.label.toLowerCase(java.util.Locale.ROOT);
+            if (l.contains("playstation") || l.contains("ps5") || l.contains("ps4")) return i.id;
+        }
+        java.util.regex.Pattern p = java.util.regex.Pattern.compile("hdmi\\s*" + port + "(?!\\d)");
+        for (In i : ins) {
+            if (p.matcher(i.label.toLowerCase(java.util.Locale.ROOT)).lookingAt()) return i.id;
+        }
+        return null;
+    }
+
     static boolean open(Activity a, String inputId) {
         try {
             Intent i = new Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(inputId));
