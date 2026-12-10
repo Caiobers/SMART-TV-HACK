@@ -106,6 +106,10 @@ public final class CatSearch extends GlassField {
         fl.bottomMargin = Theme.dp(2);
         col.addView(field, fl);
         col.addView(list, new LinearLayout.LayoutParams(-1, 0, 1f));
+        android.widget.TextView tip = Theme.text(c, "Segure OK numa categoria para fixá-la no Início ★", Theme.T_MICRO, Theme.TEXT3, Theme.MED);
+        tip.setSingleLine(false);
+        tip.setPadding(Theme.dp(14), Theme.dp(6), Theme.dp(14), Theme.dp(4));
+        col.addView(tip);
         return col;
     }
 }

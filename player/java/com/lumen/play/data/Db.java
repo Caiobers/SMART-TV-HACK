@@ -235,6 +235,38 @@ public final class Db extends SQLiteOpenHelper {
                 new String[] {u(), kind});
     }
 
+    // ---------- categorias favoritas (viram fileiras no Início) ----------
+
+    private static String catKey(String kind, String cid) { return "cat:" + kind + ":" + cid; }
+
+    public boolean isFavCat(String kind, String cid) { return isFav(catKey(kind, cid)); }
+
+    public boolean toggleFavCat(String kind, String cid) { return toggleFav(catKey(kind, cid), "cat"); }
+
+    /** Categorias favoritas da pessoa ativa, na ordem em que foram marcadas: {kind, cid, name}. */
+    public List<String[]> favCategories() {
+        List<String[]> out = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT k.kind, k.cid, k.name FROM fav f JOIN cat k ON f.skey = 'cat:' || k.kind || ':' || k.cid "
+                + "WHERE f.usr=? AND f.kind='cat'" + (app != null && Prefs.locked(app) ? " AND k.adult=0" : "") + " ORDER BY f.ts", new String[] {u()})) {
+            while (c.moveToNext()) out.add(new String[] {c.getString(0), c.getString(1), c.getString(2)});
+        }
+        return out;
+    }
+
+    /** Itens mais novos de uma categoria (para as fileiras do Início). */
+    public Cursor recentIn(String kind, String cid, int limit) {
+        String order = LIVE.equals(kind) ? " ORDER BY num, _id" : " ORDER BY (logo IS NULL), added DESC, _id DESC";
+        return getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind=? AND cid=?" + safe("item.") + order
+                + " LIMIT " + limit, new String[] {kind, cid});
+    }
+
+    /** Adicionados recentemente na(s) categoria(s) "Lançamentos" do provedor. */
+    public Cursor releases(String kind, int limit) {
+        return getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind=? AND cid IN (SELECT cid FROM cat WHERE kind=? "
+                + "AND (name LIKE '%lan_amento%' OR name LIKE '%estreia%' OR name LIKE '%estréia%' OR name LIKE '%new release%'))"
+                + safe("item.") + " ORDER BY (logo IS NULL), added DESC, _id DESC LIMIT " + limit, new String[] {kind, kind});
+    }
+
     public Cursor recent(String kind, int limit) {
         return getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind=?" + safe("item.") + " "
                 + "ORDER BY (logo IS NULL), added DESC, _id DESC LIMIT " + limit, new String[] {kind});

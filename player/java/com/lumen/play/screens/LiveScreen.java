@@ -51,6 +51,7 @@ public final class LiveScreen implements Screen {
     private final ListView cats, chans;
     private final CatAdapter catAdapter = new CatAdapter();
     private final CatSearch catSearch;
+    private final Set<String> favCats = new HashSet<>();
     private final GlassButton favBtn;
     private ChanAdapter chanAdapter;
     private final FrameLayout empty;
@@ -201,6 +202,17 @@ public final class LiveScreen implements Screen {
 
             @Override public void onNothingSelected(AdapterView<?> p) {}
         });
+        cats.setOnItemLongClickListener((p, v, pos, id) -> {
+            toggleCat(pos);
+            return true;
+        });
+        cats.setOnKeyListener((v, code, e) -> {
+            if (code == KeyEvent.KEYCODE_MENU && e.getAction() == KeyEvent.ACTION_UP) {
+                toggleCat(cats.getSelectedItemPosition());
+                return true;
+            }
+            return code == KeyEvent.KEYCODE_MENU;
+        });
         cats.setOnItemClickListener((p, v, pos, id) -> {
             pendingCat = pos;
             applyCat.run();
@@ -263,6 +275,23 @@ public final class LiveScreen implements Screen {
         return f;
     }
 
+    /** Segurar OK (ou Menu) numa categoria: vira uma fileira no Início. */
+    private void toggleCat(int pos) {
+        if (pos < 0 || pos >= catAdapter.getCount()) return;
+        String cid = catAdapter.cid(pos);
+        String name = catAdapter.name(pos);
+        if (cid.startsWith("\u0001") || Db.CAT_ALL.equals(cid) || Db.CAT_FAV.equals(cid) || Db.CAT_RECENT.equals(cid)) return;
+        Bg.run(() -> {
+            boolean on = Db.get(c).toggleFavCat(Db.LIVE, cid);
+            Bg.ui(() -> {
+                if (on) favCats.add(cid);
+                else favCats.remove(cid);
+                catAdapter.notifyDataSetChanged();
+                host.hint(on ? "★  " + name + " agora aparece no Início" : name + " saiu do Início");
+            });
+        });
+    }
+
     /** Mostra a lista de categorias (completa ou filtrada) mantendo a categoria atual marcada. */
     private void showCats(List<String[]> list, boolean filtering) {
         catAdapter.set(list);
@@ -293,12 +322,16 @@ public final class LiveScreen implements Screen {
             try (Cursor cu = db.categories(Db.LIVE)) {
                 while (cu.moveToNext()) list.add(new String[] {cu.getString(1), cu.getString(2)});
             }
+            Set<String> fc = new HashSet<>();
+            for (String[] k : db.favCategories()) if (k[0].equals(Db.LIVE)) fc.add(k[1]);
             Set<String> f = new HashSet<>();
             try (Cursor cu = db.favorites(Db.LIVE, -1)) {
                 while (cu.moveToNext()) f.add(cu.getString(Db.C_KEY));
             }
             int total = db.count(Db.LIVE);
             Bg.ui(() -> {
+                favCats.clear();
+                favCats.addAll(fc);
                 favs.clear();
                 favs.addAll(f);
                 showEmpty(total == 0);
@@ -455,6 +488,8 @@ public final class LiveScreen implements Screen {
 
         String cid(int pos) { return items.get(pos)[0]; }
 
+        String name(int pos) { return items.get(pos)[1]; }
+
         @Override public int getCount() { return items.size(); }
         @Override public Object getItem(int p) { return items.get(p); }
         @Override public long getItemId(int p) { return p; }
@@ -468,7 +503,7 @@ public final class LiveScreen implements Screen {
             }
             String[] it = items.get(pos);
             boolean cur = it[0].equals(currentCid);
-            t.setText(it[1]);
+            t.setText(favCats.contains(it[0]) ? it[1] + "  ★" : it[1]);
             t.setTextColor(cur ? Theme.TEXT : Theme.TEXT2);
             t.setTypeface(cur ? Theme.BOLD : Theme.MED);
             return t;
