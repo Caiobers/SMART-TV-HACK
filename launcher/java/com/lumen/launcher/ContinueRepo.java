@@ -45,6 +45,7 @@ final class ContinueRepo {
         int kind;
         String pkg, title, subtitle, image, intentUri;
         long pos, dur, when;
+        boolean playing;
 
         String key() {
             long pct = dur > 0 ? pos * 100 / dur : 0;
