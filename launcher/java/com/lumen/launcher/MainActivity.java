@@ -702,8 +702,10 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
             d = LOGOS.get(key);
         } else {
             d = null;
-            for (String ext : new String[]{".png", ".webp", ".jpg"}) {
-                try (java.io.InputStream in = getAssets().open("logos/" + key + ext)) {
+            // O aapt2 do Windows grava subpastas de assets com "\\" no nome; tenta os dois separadores.
+            for (String name : new String[]{"logos/" + key + ".png", "logos\\" + key + ".png", "logos/" + key + ".webp",
+                    "logos\\" + key + ".webp", "logos/" + key + ".jpg", "logos\\" + key + ".jpg"}) {
+                try (java.io.InputStream in = getAssets().open(name)) {
                     Bitmap b = android.graphics.BitmapFactory.decodeStream(in);
                     if (b != null) {
                         d = new android.graphics.drawable.BitmapDrawable(getResources(), b);
