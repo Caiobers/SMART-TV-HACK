@@ -32,6 +32,10 @@ final class ContinueRepo {
     static final String PERM_ALL = "com.android.providers.tv.permission.ACCESS_WATCH_NEXT_PROGRAMS";
 
     private static final Uri WATCH_NEXT_URI = Uri.parse("content://android.media.tv/watch_next_program");
+    /** Holos TV (player IPTV, mesma assinatura): entrega o próprio Continuar Assistindo com as colunas do Watch Next. */
+    static final Uri HOLOS_URI = Uri.parse("content://com.lumen.play.continue/items");
+    static final String HOLOS_PKG = "com.lumen.play";
+    static final String PERM_HOLOS = "com.lumen.play.permission.READ_CONTINUE";
     private static final String[] PROJ = {
         "package_name", "title", "episode_title", "season_display_number", "episode_display_number",
         "poster_art_uri", "thumbnail_uri", "intent_uri", "last_playback_position_millis", "duration_millis",
@@ -55,11 +59,16 @@ final class ContinueRepo {
 
     static List<Item> load(Context c, String iptvPkg) {
         List<Item> out = new ArrayList<>();
-        readWatchNext(c, out);
+        readWatchNext(c, HOLOS_URI, out);
+        readWatchNext(c, WATCH_NEXT_URI, out);
         MediaHistory.poll(c);
         for (Item m : MediaHistory.load(c)) {
             boolean dup = false;
-            for (Item it : out) if (it.pkg.equals(m.pkg) && it.title.equals(m.title)) dup = true;
+            for (Item it : out) {
+                if (it.pkg.equals(m.pkg) && it.title.equals(m.title)) dup = true;
+                // O Holos TV já entrega o filme/episódio com pôster: a sessão de mídia dele seria repetida.
+                if (HOLOS_PKG.equals(m.pkg) && HOLOS_PKG.equals(it.pkg)) dup = true;
+            }
             if (!dup) out.add(m);
         }
         Collections.sort(out, (a, b) -> Long.compare(b.when, a.when));
@@ -88,11 +97,12 @@ final class ContinueRepo {
         return out;
     }
 
-    private static void readWatchNext(Context c, List<Item> out) {
-        try (Cursor cur = c.getContentResolver().query(WATCH_NEXT_URI, PROJ, null, null,
+    private static void readWatchNext(Context c, Uri uri, List<Item> out) {
+        try (Cursor cur = c.getContentResolver().query(uri, PROJ, null, null,
                 "last_engagement_time_utc_millis DESC")) {
             if (cur == null) return;
             Set<String> seen = new HashSet<>();
+            for (Item it : out) seen.add(it.pkg + "|" + it.title);
             while (cur.moveToNext() && out.size() < 12) {
                 if (!cur.isNull(11) && cur.getInt(11) == 0) continue;
                 Item it = new Item();

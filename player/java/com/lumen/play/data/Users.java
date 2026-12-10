@@ -40,7 +40,10 @@ public final class Users {
 
     public static String active(Context c) { return sp(c).getString("active", "u1"); }
 
-    public static void setActive(Context c, String id) { sp(c).edit().putString("active", id).commit(); }
+    public static void setActive(Context c, String id) {
+        sp(c).edit().putString("active", id).commit();
+        com.lumen.play.util.ContinueProvider.changed(c);
+    }
 
     public static String name(Context c, String id) { return sp(c).getString("name_" + id, "Usuário"); }
 

@@ -63,7 +63,6 @@ foreach ($d in $deps | Where-Object { $_.Res }) {
 }
 if ($pkgs.Count) { $link += @('--extra-packages', (($pkgs | Select-Object -Unique) -join ':')) }
 $link += "$tmp\res.zip"
-if (Test-Path "$src\assets") { $link += @('-A', "$src\assets") }
 Invoke-Step "$bt\aapt2.exe" $link
 
 # 2) Java -> .class (argfile com barras normais e aspas, por causa dos espacos no caminho)
@@ -96,6 +95,16 @@ try {
 $dexFiles = @(Get-ChildItem "$tmp\dex" -Filter 'classes*.dex' | ForEach-Object { $_.Name })
 Push-Location "$tmp\dex"
 try { Invoke-Step "$bt\aapt.exe" (@('add', "$tmp\base.apk") + $dexFiles) } finally { Pop-Location }
+# Assets (fotos das pessoas, fontes): o aapt2 -A grava subpastas com barra invertida no Windows
+# ("assets/avatars\caio.png") e o app nao acha. Adiciona com caminhos relativos de barra normal.
+if (Test-Path "$src\assets") {
+    $assetFiles = @(Get-ChildItem "$src\assets" -Recurse -File | Where-Object { $_.Name -ne 'LEIA-ME.txt' } |
+        ForEach-Object { 'assets/' + ($_.FullName.Substring("$src\assets".Length + 1) -replace '\\', '/') })
+    if ($assetFiles.Count) {
+        Push-Location $src
+        try { Invoke-Step "$bt\aapt.exe" (@('add', "$tmp\base.apk") + $assetFiles) } finally { Pop-Location }
+    }
+}
 Invoke-Step "$bt\zipalign.exe" @('-p', '-f', '4', "$tmp\base.apk", "$tmp\aligned.apk")
 
 $ksDir = Join-Path $Root 'keystore'

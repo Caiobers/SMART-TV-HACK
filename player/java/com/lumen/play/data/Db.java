@@ -425,12 +425,16 @@ public final class Db extends SQLiteOpenHelper {
                 new Object[] {u(), u()});
         if (app != null && (VOD.equals(kind) || EPISODE.equals(kind))) {
             com.lumen.play.util.WatchNext.publish(app, u(), skey, EPISODE.equals(kind), name, sub, logo, pos, dur);
+            com.lumen.play.util.ContinueProvider.changed(app);
         }
     }
 
     public void removeHistory(String skey) {
         getWritableDatabase().delete("hist", "usr=? AND skey=?", new String[] {u(), skey});
-        if (app != null) com.lumen.play.util.WatchNext.remove(app, skey);
+        if (app != null) {
+            com.lumen.play.util.WatchNext.remove(app, skey);
+            com.lumen.play.util.ContinueProvider.changed(app);
+        }
     }
 
     /** Tira do Watch Next da TV os itens do histórico que vão ser apagados. */
@@ -479,6 +483,26 @@ public final class Db extends SQLiteOpenHelper {
         return out;
     }
 
+    /**
+     * Continuar Assistindo para a tela inicial da TV (ContinueProvider): pessoa ativa, mais recentes primeiro.
+     * Cada linha: {skey, kind, name, sub, logo, backdrop, pos, dur, ts}.
+     */
+    public List<Object[]> continueForHome(int limit) {
+        List<Object[]> out = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT h.skey, h.kind, h.name, h.sub, COALESCE(a.poster, h.logo), "
+                + "a.backdrop, h.pos, h.dur, h.ts FROM hist h LEFT JOIN art a ON a.skey=h.skey "
+                + "WHERE h.usr=? AND h.kind IN ('vod','episode') AND h.pos > 30000 AND (h.dur <= 0 OR h.pos < h.dur - 90000) "
+                + (app != null && Prefs.locked(app) ? "AND h.skey NOT IN (SELECT i.skey FROM item i JOIN cat k ON k.kind=i.kind "
+                        + "AND k.cid=i.cid AND k.adult=1) " : "")
+                + "ORDER BY h.ts DESC LIMIT " + limit, new String[] {u()})) {
+            while (c.moveToNext()) {
+                out.add(new Object[] {c.getString(0), c.getString(1), c.getString(2), c.getString(3), c.getString(4),
+                        c.getString(5), c.getLong(6), c.getLong(7), c.getLong(8)});
+            }
+        }
+        return out;
+    }
+
     /** Um item do histórico da pessoa ativa como Media (para retomar pelo Watch Next), ou null. */
     public Media historyItem(String skey) {
         try (Cursor c = getReadableDatabase().rawQuery("SELECT skey, kind, name, sub, logo, url, pos, dur FROM hist WHERE usr=? AND skey=?",
@@ -501,6 +525,7 @@ public final class Db extends SQLiteOpenHelper {
             unpublish("usr=? AND kind=?", new String[] {u(), k});
             getWritableDatabase().delete("hist", "usr=? AND kind=?", new String[] {u(), k});
         }
+        if (app != null) com.lumen.play.util.ContinueProvider.changed(app);
     }
 
     /** Avaliação da pessoa ativa: 1 gostei, -1 não gostei, 0 nada. */
