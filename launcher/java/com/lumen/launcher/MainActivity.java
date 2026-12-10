@@ -112,6 +112,9 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         Context app = getApplicationContext();
         Bg.run(() -> app.getExternalFilesDir(null)); // cria a pasta usada por scripts\set-wallpaper.ps1
 
+        MediaHistory.onArt = () -> {
+            if (!isDestroyed()) loadContinue(true);
+        };
         AppRepo.refresh(this, () -> {
             ensureDefaults();
             buildDock(null);
