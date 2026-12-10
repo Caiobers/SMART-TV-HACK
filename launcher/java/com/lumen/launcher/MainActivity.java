@@ -212,10 +212,16 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         hero.setScaleType(ImageView.ScaleType.CENTER_CROP);
         hero.setAlpha(0f);
         root.addView(hero, new FrameLayout.LayoutParams(MATCH, MATCH));
-        View shade = new View(this);
-        shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x8C000000, 0x14000000, 0x33000000, 0xB3000000, 0xE6000000}));
-        root.addView(shade, new FrameLayout.LayoutParams(MATCH, MATCH));
+        // Degradê: a capa aparece limpa no alto e escurece para baixo, preservando a leitura da prateleira.
+        View topShade = new View(this);
+        topShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x99000000, 0x00000000}));
+        int sh = getResources().getDisplayMetrics().heightPixels;
+        root.addView(topShade, new FrameLayout.LayoutParams(MATCH, (int) (sh * 0.30f), Gravity.TOP));
+        View bottomShade = new View(this);
+        bottomShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x00000000, 0x8C000000, 0xD9000000, 0xF2000000, 0xF7000000}));
+        root.addView(bottomShade, new FrameLayout.LayoutParams(MATCH, (int) (sh * 0.72f), Gravity.BOTTOM));
 
         heroText = new LinearLayout(this);
         heroText.setOrientation(LinearLayout.VERTICAL);
