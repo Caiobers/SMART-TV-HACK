@@ -19,3 +19,6 @@ desktop.ini
 .vscode/
 .idea/
 *.log
+
+# Logo do PlayStation fornecido pelo usuario (marca registrada)
+launcher/assets/logos/playstation.*

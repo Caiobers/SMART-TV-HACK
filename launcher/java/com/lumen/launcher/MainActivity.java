@@ -637,13 +637,21 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER);
         ImageView logo = new ImageView(this);
-        logo.setImageDrawable(new Glyph(Glyph.CONTROLLER, Ui.WHITE));
-        col.addView(logo, new LinearLayout.LayoutParams(Ui.dp(34), Ui.dp(34)));
-        TextView name = Ui.text(this, "PlayStation", 14, Ui.WHITE, Ui.SEMI);
-        name.setLetterSpacing(0.02f);
-        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(WRAP, WRAP);
-        np.topMargin = Ui.dp(6);
-        col.addView(name, np);
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        Drawable official = psLogo();
+        if (official != null) {
+            // Logo fornecido pelo usuário em launcher/assets/logos/ (não vem no repositório).
+            logo.setImageDrawable(official);
+            col.addView(logo, new LinearLayout.LayoutParams(Ui.dp(DW * 0.62f), Ui.dp(DH * 0.42f)));
+        } else {
+            logo.setImageDrawable(new Glyph(Glyph.CONTROLLER, Ui.WHITE));
+            col.addView(logo, new LinearLayout.LayoutParams(Ui.dp(34), Ui.dp(34)));
+            TextView name = Ui.text(this, "PlayStation", 14, Ui.WHITE, Ui.SEMI);
+            name.setLetterSpacing(0.02f);
+            LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(WRAP, WRAP);
+            np.topMargin = Ui.dp(6);
+            col.addView(name, np);
+        }
         TextView sub = Ui.text(this, inputId == null ? "Escolher entrada" : TvInputs.label(this, inputId), 11, Ui.TEXT3, Ui.REG);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(WRAP, WRAP);
         sp.topMargin = Ui.dp(2);
@@ -652,6 +660,27 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
 
         card.setOnClickListener(v -> openPlayStation());
         return card;
+    }
+
+    private static Drawable psLogoCache;
+    private static boolean psLogoTried;
+
+    /** Procura launcher/assets/logos/playstation.(png|webp|jpg); null se o usuário não colocou o arquivo. */
+    private Drawable psLogo() {
+        if (psLogoTried) return psLogoCache == null ? null : psLogoCache.getConstantState().newDrawable();
+        psLogoTried = true;
+        for (String n : new String[]{"playstation.png", "playstation.webp", "playstation.jpg"}) {
+            try (java.io.InputStream in = getAssets().open("logos/" + n)) {
+                Bitmap b = android.graphics.BitmapFactory.decodeStream(in);
+                if (b != null) {
+                    psLogoCache = new android.graphics.drawable.BitmapDrawable(getResources(), b);
+                    return psLogoCache.getConstantState().newDrawable();
+                }
+            } catch (java.io.IOException ignored) {
+                // arquivo ausente: tenta o próximo formato
+            }
+        }
+        return null;
     }
 
     private View divider() {
