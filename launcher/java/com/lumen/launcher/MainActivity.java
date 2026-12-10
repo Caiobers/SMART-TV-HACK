@@ -37,8 +37,9 @@ import java.util.function.IntConsumer;
 public class MainActivity extends Activity implements SharedPreferences.OnSharedPreferenceChangeListener {
     static final int MARGIN = 56;
     private static final int GAP = 26;
-    private static final int CW = 272, CH = 153;   // Continue Assistindo (16:9)
-    private static final int DW = 176, DH = 99;    // Dock (16:9)
+    private static final int CW = 224, CH = 126;   // Continue Assistindo (16:9)
+    private static final int DW = 184, DH = 110;   // Prateleira de apps (5:3, como no tvOS)
+    private static final int SHELF_IN = 20;        // recuo interno da prateleira
     private static final int AW = 144, AH = 81;    // Gaveta (16:9)
     private static final int COLS = 5;
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
@@ -60,6 +61,10 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
     private TextView contTitle;
     private Rows.Rail contRail, dockRail;
     private Rows.FocusRow contRow, dockRow;
+    private LinearLayout peekRow, heroText;
+    private ImageView hero;
+    private TextView heroTitle, heroSub;
+    private List<ContinueRepo.Item> contItems = new ArrayList<>();
     private TopBar bar;
     private View focusBeforeDrawer, focusBeforeSheet;
     private boolean drawerOpen;
@@ -184,6 +189,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
                 break;
             case Prefs.K_FAV:
             case Prefs.K_HDMI:
+            case Prefs.K_HIDDEN:
                 buildDock(null);
                 break;
             case Prefs.K_CONT:
@@ -198,30 +204,119 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
     // ------------------------------------------------------------------ tela inicial
 
     private void buildHome() {
+        // "Top Shelf": imagem em tela cheia do conteúdo em foco, atrás de tudo (sobre o papel de parede).
+        hero = new ImageView(this);
+        hero.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        hero.setAlpha(0f);
+        root.addView(hero, new FrameLayout.LayoutParams(MATCH, MATCH));
+        View shade = new View(this);
+        shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x8C000000, 0x14000000, 0x33000000, 0xB3000000, 0xE6000000}));
+        root.addView(shade, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+        heroText = new LinearLayout(this);
+        heroText.setOrientation(LinearLayout.VERTICAL);
+        heroTitle = Ui.text(this, "", 34, Ui.WHITE, Ui.BOLD);
+        heroTitle.setShadowLayer(Ui.dp(12), 0, Ui.dp(2), 0x99000000);
+        heroText.addView(heroTitle);
+        heroSub = Ui.text(this, "", 16, Ui.TEXT2, Ui.MED);
+        heroSub.setShadowLayer(Ui.dp(8), 0, Ui.dp(1), 0x99000000);
+        LinearLayout.LayoutParams hs = new LinearLayout.LayoutParams(WRAP, WRAP);
+        hs.topMargin = Ui.dp(6);
+        heroText.addView(heroSub, hs);
+        FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(Ui.dp(560), WRAP, Gravity.TOP | Gravity.START);
+        hp.setMargins(Ui.dp(MARGIN), Ui.dp(56), 0, 0);
+        root.addView(heroText, hp);
+
         home = new LinearLayout(this);
         home.setOrientation(LinearLayout.VERTICAL);
+        home.setGravity(Gravity.BOTTOM);
         home.setClipChildren(false);
         home.setClipToPadding(false);
-        home.setPadding(0, Ui.dp(84), 0, Ui.dp(24));
 
-        contTitle = Ui.text(this, "Continue Assistindo", 22, Ui.WHITE, Ui.SEMI);
+        contTitle = Ui.text(this, "Continue Assistindo", 15, Ui.TEXT2, Ui.SEMI);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(WRAP, WRAP);
         tp.setMarginStart(Ui.dp(MARGIN));
         home.addView(contTitle, tp);
 
         contRow = new Rows.FocusRow(this, MARGIN);
+        contRow.setPadding(Ui.dp(MARGIN), Ui.dp(14), Ui.dp(MARGIN), Ui.dp(18));
         contRail = new Rows.Rail(this);
         contRail.addView(contRow);
         home.addView(contRail, new LinearLayout.LayoutParams(MATCH, WRAP));
 
-        home.addView(new View(this), new LinearLayout.LayoutParams(MATCH, 0, 1f));
-
-        dockRow = new Rows.FocusRow(this, MARGIN);
+        // Prateleira translúcida com os apps favoritos (Dock).
+        FrameLayout shelf = new FrameLayout(this);
+        shelf.setClipChildren(false);
+        shelf.setClipToPadding(false);
+        shelf.setBackground(Ui.glass(0x4D1C1C22, 0x1FFFFFFF, 30));
+        dockRow = new Rows.FocusRow(this, SHELF_IN);
+        dockRow.setPadding(Ui.dp(SHELF_IN), Ui.dp(20), Ui.dp(SHELF_IN), Ui.dp(4));
         dockRail = new Rows.Rail(this);
         dockRail.addView(dockRow);
-        home.addView(dockRail, new LinearLayout.LayoutParams(MATCH, WRAP));
+        shelf.addView(dockRail, new FrameLayout.LayoutParams(MATCH, WRAP));
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(MATCH, WRAP);
+        sp.setMargins(Ui.dp(MARGIN - SHELF_IN), 0, Ui.dp(MARGIN - SHELF_IN), 0);
+        home.addView(shelf, sp);
+
+        // Prévia da próxima fileira de apps (só a borda de cima aparece; ↓ abre a gaveta).
+        peekRow = new LinearLayout(this);
+        peekRow.setOrientation(LinearLayout.HORIZONTAL);
+        peekRow.setAlpha(0.6f);
+        peekRow.setFocusable(false);
+        peekRow.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        peekRow.setPadding(Ui.dp(MARGIN + 12), Ui.dp(18), 0, 0);
+        home.addView(peekRow, new LinearLayout.LayoutParams(MATCH, Ui.dp(44)));
 
         root.addView(home, new FrameLayout.LayoutParams(MATCH, MATCH));
+    }
+
+    // ------------------------------------------------------------------ Top Shelf (fundo em destaque)
+
+    private String heroUri;
+
+    private void setHero(String uri, String title, String sub) {
+        String t = title == null ? "" : title, st = sub == null ? "" : sub;
+        if (!t.contentEquals(heroTitle.getText()) || !st.contentEquals(heroSub.getText())) {
+            heroText.animate().cancel();
+            heroText.animate().alpha(0f).setDuration(90).setInterpolator(Ui.OUT).withEndAction(() -> {
+                heroTitle.setText(t);
+                heroSub.setText(st);
+                heroSub.setVisibility(st.isEmpty() ? View.GONE : View.VISIBLE);
+                heroText.animate().alpha(1f).setDuration(Ui.DUR).setInterpolator(Ui.OUT).start();
+            }).start();
+        }
+        if (uri == null ? heroUri == null : uri.equals(heroUri)) return;
+        heroUri = uri;
+        hero.animate().cancel();
+        hero.animate().alpha(0f).setDuration(140).setInterpolator(Ui.OUT).withEndAction(() -> {
+            if (uri == null || !uri.equals(heroUri)) return;
+            hero.setImageDrawable(null);
+            hero.setAlpha(1f);
+            int w = Math.max(1, root.getWidth() / 2), h = Math.max(1, root.getHeight() / 2);
+            Images.load(this, uri, hero, w, h);
+        }).start();
+    }
+
+    private ContinueRepo.Item itemFor(String pkg) {
+        if (pkg == null) return null;
+        for (ContinueRepo.Item it : contItems) if (pkg.equals(it.pkg) && it.image != null) return it;
+        return null;
+    }
+
+    private void heroForItem(ContinueRepo.Item it) {
+        setHero(it.image, it.title, it.subtitle);
+    }
+
+    private void heroForToken(String token) {
+        if (Prefs.PS_TOKEN.equals(token)) {
+            String in = prefs.hdmiInput();
+            setHero(null, "PlayStation", in == null ? "Escolha a entrada HDMI" : TvInputs.label(this, in));
+            return;
+        }
+        ContinueRepo.Item it = itemFor(token);
+        if (it != null) heroForItem(it);
+        else setHero(null, null, null);
     }
 
     private void initialFocus() {
@@ -282,7 +377,13 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         if (isDestroyed() || !prefs.showContinue()) return;
         StringBuilder sig = new StringBuilder();
         for (ContinueRepo.Item it : items) sig.append(it.key()).append('\n');
+        contItems = items;
         boolean empty = items.isEmpty();
+        if (root.findFocus() == null || contRow.hasFocus() && empty) {
+            ContinueRepo.Item first = null;
+            for (ContinueRepo.Item it : items) if (it.image != null) { first = it; break; }
+            if (first != null) heroForItem(first);
+        }
         contTitle.setVisibility(empty ? View.GONE : View.VISIBLE);
         contRail.setVisibility(empty ? View.GONE : View.VISIBLE);
         if (sig.toString().equals(contSignature)) return; // nada mudou: evita piscar
@@ -370,6 +471,9 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         }
 
         card.setOnClickListener(v -> openItem(it, v));
+        card.setOnFocusChangeListener((v, f) -> {
+            if (f) heroForItem(it);
+        });
         if (app != null) {
             card.setOnLongClickListener(v -> {
                 showSheet(app.label, new String[]{"Abrir " + app.label, "Informações do app"}, i -> {
@@ -431,6 +535,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         dockRow.addView(divider());
         dockRow.addView(tile(glyphCard(Glyph.GRID, v -> openDrawer()), "Todos os apps", "@drawer", false));
         dockRow.addView(tile(glyphCard(Glyph.GEAR, v -> openSettings(null)), "Ajustes", "@settings", false));
+        buildPeek();
 
         if (had || focusToken != null && root.findFocus() == null) {
             View target = null;
@@ -440,6 +545,24 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
             }
             if (target == null && dockRow.getChildCount() > 0) target = dockRow.getChildAt(0);
             if (target != null) target.requestFocus();
+        }
+    }
+
+    private void buildPeek() {
+        peekRow.removeAllViews();
+        List<String> favs = prefs.favorites();
+        Set<String> hidden = prefs.hidden();
+        int n = 0;
+        for (AppRepo.App a : AppRepo.all()) {
+            if (n >= 7) break;
+            if (favs.contains(a.pkg) || hidden.contains(a.pkg)) continue;
+            FocusCard c = appCard(a, DW, DH);
+            c.setFocusable(false);
+            c.setClickable(false);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(DW), Ui.dp(DH));
+            lp.setMarginEnd(Ui.dp(GAP + 12));
+            peekRow.addView(c, lp);
+            n++;
         }
     }
 
@@ -465,8 +588,11 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(card.getLayoutParams().width + Ui.dp(24), WRAP);
         tp.topMargin = Ui.dp(14);
         w.addView(t, tp);
-        card.setOnFocusChangeListener((v, f) -> t.animate().alpha(f ? 1f : 0f).translationY(f ? 0f : -Ui.dp(4))
-                .setDuration(Ui.DUR).setInterpolator(Ui.OUT).start());
+        card.setOnFocusChangeListener((v, f) -> {
+            t.animate().alpha(f ? 1f : 0f).translationY(f ? 0f : -Ui.dp(4))
+                    .setDuration(Ui.DUR).setInterpolator(Ui.OUT).start();
+            if (f) heroForToken(token);
+        });
         card.setOnKeyListener(dockKeys);
         if (menu) {
             card.setOnLongClickListener(v -> {
