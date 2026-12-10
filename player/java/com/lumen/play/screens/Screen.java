@@ -2,6 +2,10 @@ package com.lumen.play.screens;
 
 import android.view.View;
 
+import com.lumen.play.data.Media;
+
+import java.util.List;
+
 /** Uma aba do app. As telas são Views simples (sem Fragments/AndroidX), criadas sob demanda. */
 public interface Screen {
     /** O que a tela pode pedir para a Activity que a hospeda. */
@@ -9,8 +13,23 @@ public interface Screen {
         void setAmbient(int color);
         void setNavHidden(boolean hidden);
         void hint(String message);
-        /** Leva o foco para a barra de abas. */
+        /** Leva o foco para a barra de abas (aba Início). */
         void focusNav();
+        /** Abre uma aba pelo índice de {@link com.lumen.play.design.NavBar}. */
+        void openTab(int tab);
+
+        /** Baixa o catálogo de novo (ou pela primeira vez). */
+        void sync();
+        boolean syncing();
+        /** Última mensagem de progresso/erro da sincronização ("" se nada). */
+        String syncStatus();
+
+        /** Toca um canal da lista (zapping com ↑/↓ dentro da mesma lista). */
+        void playChannel(String cid, long itemId);
+        /** Toca um filme ou episódio (com retomada). */
+        void playVod(Media m);
+        /** Abre a página de uma série (temporadas e episódios). */
+        void openSeries(Media m);
     }
 
     View view();
@@ -24,4 +43,10 @@ public interface Screen {
     void onShow();
 
     void onHide();
+
+    /** O catálogo mudou (sincronização terminou ou lista trocada). */
+    default void onCatalogChanged() {}
+
+    /** Progresso da sincronização mudou. */
+    default void onSyncProgress(String status, boolean running) {}
 }

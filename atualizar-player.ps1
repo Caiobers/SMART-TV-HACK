@@ -12,8 +12,11 @@ if (-not $SemPull) {
     $git = Get-Command git -ErrorAction SilentlyContinue
     if (-not $git) { throw 'git nao encontrado. Instale com:  winget install --id Git.Git -e' }
     Write-Host 'Baixando a versao mais nova do GitHub...'
-    & git -C $Root pull --ff-only
-    if ($LASTEXITCODE -ne 0) { throw 'git pull falhou (veja a mensagem acima).' }
+    & git -C $Root fetch origin main
+    if ($LASTEXITCODE -ne 0) { throw 'git fetch falhou (veja a mensagem acima).' }
+    # Igual ao atualizar.ps1: o codigo fica identico ao do GitHub; arquivos do .gitignore nao sao tocados.
+    & git -C $Root reset --hard origin/main
+    if ($LASTEXITCODE -ne 0) { throw 'git reset falhou (veja a mensagem acima).' }
 }
 
 & (Join-Path $Root 'build-player.ps1')

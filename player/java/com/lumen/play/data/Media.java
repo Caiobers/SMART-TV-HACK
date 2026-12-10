@@ -17,6 +17,10 @@ public final class Media {
     public float nowProgress;
     /** URLs reais (quando vierem da API); null = arte gerada. */
     public String poster, backdrop, url;
+    /** Vindos do cache: identidade estável, id do Xtream, id do EPG, tipo no banco e nota. */
+    public String skey, sid, epg, dbKind, rating;
+    /** Posição para retomar (ms). */
+    public long resumeMs;
 
     public Media(int kind, long id, String title) {
         this.kind = kind;

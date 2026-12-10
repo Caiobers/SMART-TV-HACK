@@ -1,6 +1,7 @@
 package com.lumen.play;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -8,28 +9,45 @@ import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
+import com.lumen.play.data.Db;
+import com.lumen.play.data.Media;
+import com.lumen.play.data.Store;
+import com.lumen.play.data.Sync;
 import com.lumen.play.design.Ambient;
 import com.lumen.play.design.NavBar;
 import com.lumen.play.design.Theme;
+import com.lumen.play.screens.CatalogScreen;
 import com.lumen.play.screens.HomeScreen;
+import com.lumen.play.screens.LiveScreen;
 import com.lumen.play.screens.PlaceholderScreen;
 import com.lumen.play.screens.Screen;
+import com.lumen.play.screens.SeriesScreen;
+import com.lumen.play.screens.SettingsScreen;
+import com.lumen.play.util.Bg;
 
-/** Casca do app: fundo ambiente, barra de abas flutuante e a tela da aba atual. */
+/** Casca do app: fundo ambiente, barra de abas flutuante, a tela da aba atual e a sincronização da lista. */
 public final class MainActivity extends Activity implements Screen.Host, NavBar.Listener {
+    /** Atualiza o catálogo sozinho se a última sincronização tiver mais que isso. */
+    private static final long AUTO_SYNC_MS = 12L * 60 * 60 * 1000;
+
     private final Ambient ambient = new Ambient();
     private final Screen[] screens = new Screen[NavBar.TABS.length];
-    private FrameLayout stage;
+    private FrameLayout root, stage;
     private NavBar nav;
     private TextView hud;
     private Screen current;
+    /** Página sobreposta (série) por cima da aba atual. */
+    private Screen overlay;
+    private View overlayReturnFocus;
+    private static boolean syncing;
+    private static String syncStatus = "";
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         Theme.init(this);
 
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         root.setBackground(ambient);
         root.setClipChildren(false);
 
@@ -51,8 +69,33 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         root.addView(hud, hl);
 
         setContentView(root);
-        show(NavBar.HOME, false);
+        int first = Store.configured(this) ? NavBar.HOME : NavBar.SETTINGS;
+        if (first != NavBar.HOME) nav.select(first, false);
+        show(first, false);
         root.post(() -> current.defaultFocus().requestFocus());
+
+        if (Store.configured(this) && (System.currentTimeMillis() - Store.lastSync(this) > AUTO_SYNC_MS
+                || Db.get(this).count(Db.LIVE) + Db.get(this).count(Db.VOD) == 0)) {
+            sync();
+        }
+        handleIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        handleIntent(i);
+    }
+
+    /** Vindo do configurar-player.ps1 (via ConfigActivity): mostra Ajustes e baixa a lista nova. */
+    private void handleIntent(Intent i) {
+        if (i == null || !i.getBooleanExtra("configured", false)) return;
+        i.removeExtra("configured");
+        closeOverlay();
+        nav.select(NavBar.SETTINGS, false);
+        show(NavBar.SETTINGS, true);
+        hint("Lista recebida pelo notebook. Baixando…");
+        sync();
     }
 
     private Screen screen(int i) {
@@ -63,26 +106,23 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
                 s = new HomeScreen(this, this);
                 break;
             case NavBar.LIVE:
-                s = new PlaceholderScreen(this, this, "TV ao Vivo",
-                        "Categorias à esquerda, canais com logotipo, programa atual e progresso do EPG, e prévia antes da tela cheia.");
+                s = new LiveScreen(this, this);
                 break;
             case NavBar.MOVIES:
-                s = new PlaceholderScreen(this, this, "Filmes",
-                        "Grade de pôsteres por categoria, com página de detalhes, trailer e retomada de onde parou.");
+                s = new CatalogScreen(this, this, Db.VOD);
                 break;
             case NavBar.SERIES:
-                s = new PlaceholderScreen(this, this, "Séries",
-                        "Temporadas e episódios com miniatura 16:9, progresso por episódio e próximo episódio automático.");
+                s = new CatalogScreen(this, this, Db.SERIES);
                 break;
             case NavBar.SEARCH:
-                s = new PlaceholderScreen(this, this, "Busca",
+                PlaceholderScreen p = new PlaceholderScreen(this, this, "Busca",
                         "Teclado em grade para o controle remoto, com resultados de canais, filmes e séries enquanto você digita.");
+                p.onBackToHome(v -> goHome());
+                s = p;
                 break;
             default:
-                s = new PlaceholderScreen(this, this, "Ajustes",
-                        "Perfis e listas (Xtream Codes e M3U), guia de programação (XMLTV), formato do ao vivo e controle parental.");
+                s = new SettingsScreen(this, this);
         }
-        if (s instanceof PlaceholderScreen) ((PlaceholderScreen) s).onBackToHome(v -> goHome());
         screens[i] = s;
         return s;
     }
@@ -113,6 +153,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     }
 
     private void goHome() {
+        closeOverlay();
         nav.select(NavBar.HOME, true);
         nav.tab(NavBar.HOME).requestFocus();
     }
@@ -131,17 +172,103 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     @Override public void focusNav() { goHome(); }
 
     @Override
+    public void openTab(int tab) {
+        closeOverlay();
+        nav.select(tab, true);
+        root.post(() -> current.defaultFocus().requestFocus());
+    }
+
+    @Override
     public void hint(String message) {
         hud.setText(message);
         hud.animate().cancel();
         hud.setTranslationY(Theme.dp(10));
         hud.animate().alpha(1f).translationY(0).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
         hud.removeCallbacks(hideHud);
-        hud.postDelayed(hideHud, 2600);
+        hud.postDelayed(hideHud, 2800);
     }
 
     private final Runnable hideHud = () ->
             hud.animate().alpha(0f).translationY(Theme.dp(10)).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
+
+    @Override public boolean syncing() { return syncing; }
+
+    @Override public String syncStatus() { return syncStatus; }
+
+    @Override
+    public void sync() {
+        if (syncing || !Store.configured(this)) return;
+        syncing = true;
+        progress("Conectando…");
+        Bg.run(() -> {
+            String err = null;
+            try {
+                Sync.run(getApplicationContext(), msg -> Bg.ui(() -> progress(msg)));
+            } catch (Sync.AuthException e) {
+                err = e.getMessage();
+            } catch (Exception e) {
+                err = e.getMessage() == null ? "Falha ao baixar a lista." : e.getMessage();
+                if (e instanceof java.net.UnknownHostException) err = "Servidor não encontrado. Confira o endereço.";
+                else if (e instanceof java.net.SocketTimeoutException) err = "O servidor demorou demais para responder.";
+            }
+            final String fe = err;
+            Bg.ui(() -> {
+                syncing = false;
+                if (fe != null) {
+                    progress("Não deu certo: " + fe);
+                    hint(fe);
+                } else {
+                    Db db = Db.get(this);
+                    progress("");
+                    hint("Lista atualizada: " + db.count(Db.LIVE) + " canais, " + db.count(Db.VOD) + " filmes, "
+                            + db.count(Db.SERIES) + " séries.");
+                }
+                for (Screen s : screens) if (s != null) s.onCatalogChanged();
+            });
+        });
+    }
+
+    private void progress(String msg) {
+        syncStatus = msg;
+        for (Screen s : screens) if (s != null) s.onSyncProgress(msg, syncing);
+    }
+
+    @Override
+    public void playChannel(String cid, long itemId) {
+        startActivity(PlayerActivity.live(this, cid, itemId));
+    }
+
+    @Override
+    public void playVod(Media m) {
+        if (m.url == null || m.url.isEmpty()) {
+            hint("Este item não tem link de vídeo.");
+            return;
+        }
+        startActivity(PlayerActivity.vod(this, m));
+    }
+
+    @Override
+    public void openSeries(Media m) {
+        closeOverlay();
+        overlayReturnFocus = getCurrentFocus();
+        overlay = new SeriesScreen(this, this, m);
+        View v = overlay.view();
+        root.addView(v, root.indexOfChild(hud), new FrameLayout.LayoutParams(-1, -1));
+        v.setAlpha(0f);
+        v.animate().alpha(1f).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
+        nav.setVisibility(View.INVISIBLE);
+        v.post(() -> overlay.defaultFocus().requestFocus());
+    }
+
+    private boolean closeOverlay() {
+        if (overlay == null) return false;
+        root.removeView(overlay.view());
+        overlay = null;
+        nav.setVisibility(View.VISIBLE);
+        if (overlayReturnFocus != null && overlayReturnFocus.isAttachedToWindow()) overlayReturnFocus.requestFocus();
+        overlayReturnFocus = null;
+        return true;
+    }
 
     // ---------- Voltar ----------
 
@@ -157,6 +284,10 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     @Override
     public boolean onKeyUp(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK && event.isTracking() && !event.isCanceled()) {
+            if (overlay != null) {
+                if (!overlay.onBack()) closeOverlay();
+                return true;
+            }
             if (current != null && current.onBack()) return true;
             View f = getCurrentFocus();
             boolean onNav = f != null && isDescendant(nav, f);

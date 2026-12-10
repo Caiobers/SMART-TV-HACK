@@ -20,18 +20,18 @@ import java.util.zip.GZIPInputStream;
  * Baixa o catálogo da fonte configurada e grava no SQLite.
  * Tudo é lido em fluxo (JsonReader / linha a linha): nem o JSON nem a M3U inteira ficam na memória.
  */
-final class Sync {
+public final class Sync {
     private Sync() {}
 
-    interface Progress { void on(String msg); }
+    public interface Progress { void on(String msg); }
 
-    static final class AuthException extends IOException {
+    public static final class AuthException extends IOException {
         AuthException(String m) { super(m); }
     }
 
     // ---------- HTTP ----------
 
-    static HttpURLConnection open(Context c, String url) throws IOException {
+    public static HttpURLConnection open(Context c, String url) throws IOException {
         HttpURLConnection conn = null;
         // Segue redirecionamentos manualmente (o HttpURLConnection não troca de http para https sozinho).
         for (int hop = 0; hop < 5; hop++) {
@@ -63,7 +63,7 @@ final class Sync {
     // ---------- entrada ----------
 
     /** Sincroniza tudo. Lança IOException com mensagem amigável em pt-BR. */
-    static void run(Context c, Progress p) throws IOException {
+    public static void run(Context c, Progress p) throws IOException {
         if (Store.XTREAM.equals(Store.type(c))) {
             p.on("Entrando na conta…");
             login(c);
@@ -75,6 +75,12 @@ final class Sync {
             } catch (IOException e) {
                 // Alguns planos não têm filmes: segue só com o ao vivo.
             }
+            p.on("Baixando séries…");
+            try {
+                xtream(c, Db.SERIES, p);
+            } catch (IOException e) {
+                // idem para séries
+            }
         } else {
             p.on("Baixando a lista M3U…");
             m3u(c, Store.m3u(c), p);
@@ -84,7 +90,7 @@ final class Sync {
 
     // ---------- Xtream Codes ----------
 
-    static String api(Context c, String action) {
+    public static String api(Context c, String action) {
         Uri.Builder b = Uri.parse(Store.server(c) + "/player_api.php").buildUpon()
                 .appendQueryParameter("username", Store.user(c))
                 .appendQueryParameter("password", Store.pass(c));
@@ -93,7 +99,7 @@ final class Sync {
     }
 
     /** player_api.php sem ação: confere usuário/senha e guarda validade e telas da conta. */
-    static void login(Context c) throws IOException {
+    public static void login(Context c) throws IOException {
         HttpURLConnection conn = open(c, api(c, null));
         String auth = null, status = null, exp = null, maxCon = null;
         try (JsonReader r = reader(conn)) {
@@ -133,10 +139,11 @@ final class Sync {
     }
 
     private static void xtream(Context c, String kind, Progress p) throws IOException {
-        boolean live = Db.LIVE.equals(kind);
+        boolean live = Db.LIVE.equals(kind), series = Db.SERIES.equals(kind);
+        String what = live ? "live" : series ? "series" : "vod";
         Map<String, String> cats = new HashMap<>();
         java.util.List<String> catOrder = new java.util.ArrayList<>();
-        HttpURLConnection conn = open(c, api(c, live ? "get_live_categories" : "get_vod_categories"));
+        HttpURLConnection conn = open(c, api(c, "get_" + what + "_categories"));
         try (JsonReader r = reader(conn)) {
             if (r.peek() == JsonToken.BEGIN_ARRAY) {
                 r.beginArray();
@@ -166,7 +173,7 @@ final class Sync {
         String base = Store.server(c) + (live ? "/live/" : "/movie/") + Uri.encode(Store.user(c)) + "/" + Uri.encode(Store.pass(c)) + "/";
         String liveExt = Store.liveExt(c);
         Db db = Db.get(c);
-        conn = open(c, api(c, live ? "get_live_streams" : "get_vod_streams"));
+        conn = open(c, api(c, series ? "get_series" : "get_" + what + "_streams"));
         int n = 0;
         try (JsonReader r = reader(conn); Db.Writer w = db.new Writer(kind)) {
             for (String id : catOrder) w.cat(kind, id, cats.get(id));
@@ -179,15 +186,15 @@ final class Sync {
                 while (r.hasNext()) {
                     String k = r.nextName();
                     switch (k) {
-                        case "stream_id": sid = str(r); break;
+                        case "stream_id": case "series_id": sid = str(r); break;
                         case "name": name = str(r); break;
-                        case "stream_icon": icon = str(r); break;
+                        case "stream_icon": case "cover": icon = str(r); break;
                         case "category_id": cid = str(r); break;
                         case "epg_channel_id": epg = str(r); break;
                         case "container_extension": ext = str(r); break;
                         case "rating": rating = str(r); break;
                         case "num": num = parseLong(str(r)); break;
-                        case "added": added = parseLong(str(r)); break;
+                        case "added": case "last_modified": added = parseLong(str(r)); break;
                         default: r.skipValue();
                     }
                 }
@@ -197,9 +204,9 @@ final class Sync {
                     cats.put(cid, "Outros");
                     w.cat(kind, cid, "Outros");
                 }
-                String url = base + sid + "." + (live ? liveExt : (ext == null || ext.isEmpty() ? "mp4" : ext));
-                w.item(kind, cid, "x:" + kind + ":" + sid, name.trim(), num, icon, url, epg, rating, added);
-                if (++n % 2000 == 0) p.on((live ? "Canais: " : "Filmes: ") + n);
+                String url = series ? "" : base + sid + "." + (live ? liveExt : (ext == null || ext.isEmpty() ? "mp4" : ext));
+                w.item(kind, cid, "x:" + kind + ":" + sid, name.trim(), num, icon, url, epg, rating, added, sid);
+                if (++n % 2000 == 0) p.on((live ? "Canais: " : series ? "Séries: " : "Filmes: ") + n);
             }
             r.endArray();
             w.commit();
@@ -238,9 +245,140 @@ final class Sync {
         }
     }
 
+    // ---------- detalhes sob demanda (Xtream) ----------
+
+    private static org.json.JSONObject json(Context c, String url) throws IOException {
+        HttpURLConnection conn = open(c, url);
+        try (InputStream in = body(conn)) {
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int k;
+            while ((k = in.read(buf)) > 0) {
+                bo.write(buf, 0, k);
+                if (bo.size() > 8 * 1024 * 1024) throw new IOException("Resposta grande demais.");
+            }
+            String t = new String(bo.toByteArray(), StandardCharsets.UTF_8).trim();
+            if (!t.startsWith("{")) return new org.json.JSONObject();
+            return new org.json.JSONObject(t);
+        } catch (org.json.JSONException e) {
+            throw new IOException("Resposta inesperada do servidor.");
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private static String first(org.json.JSONObject o, String key) {
+        if (o == null) return null;
+        Object v = o.opt(key);
+        if (v instanceof org.json.JSONArray) v = ((org.json.JSONArray) v).optString(0, null);
+        if (v == null || v == org.json.JSONObject.NULL) return null;
+        String s = String.valueOf(v).trim();
+        return s.isEmpty() || "null".equals(s) ? null : s;
+    }
+
+    /** Completa um filme com sinopse, gênero, ano, duração e arte larga (get_vod_info). */
+    public static void vodInfo(Context c, Media m) throws IOException {
+        if (m.sid == null || !Store.XTREAM.equals(Store.type(c))) return;
+        org.json.JSONObject info = json(c, api(c, "get_vod_info") + "&vod_id=" + Uri.encode(m.sid)).optJSONObject("info");
+        fillInfo(m, info);
+    }
+
+    private static void fillInfo(Media m, org.json.JSONObject info) {
+        if (info == null) return;
+        m.synopsis = first(info, "plot");
+        if (m.synopsis == null) m.synopsis = first(info, "description");
+        m.genre = first(info, "genre");
+        String date = first(info, "releasedate");
+        if (date == null) date = first(info, "releaseDate");
+        if (date != null && date.length() >= 4) m.year = date.substring(0, 4);
+        String secs = first(info, "duration_secs");
+        if (secs != null) m.durationMin = (int) (parseLong(secs) / 60);
+        m.backdrop = first(info, "backdrop_path");
+        if (m.poster == null) m.poster = first(info, "movie_image");
+        if (m.poster == null) m.poster = first(info, "cover");
+        String r = first(info, "rating");
+        if (r != null && !"0".equals(r)) m.rating = r;
+        String age = first(info, "age");
+        if (age == null) age = first(info, "mpaa_rating");
+        if (age != null) m.age = age.replaceAll("[^0-9L]", "");
+        if (m.age != null && m.age.isEmpty()) m.age = null;
+    }
+
+    /** Episódios de uma série, na ordem (get_series_info). Também completa sinopse/arte da série. */
+    public static java.util.List<Media> seriesInfo(Context c, Media s) throws IOException {
+        java.util.List<Media> out = new java.util.ArrayList<>();
+        if (s.sid == null) return out;
+        org.json.JSONObject o = json(c, api(c, "get_series_info") + "&series_id=" + Uri.encode(s.sid));
+        fillInfo(s, o.optJSONObject("info"));
+        org.json.JSONObject eps = o.optJSONObject("episodes");
+        if (eps == null) return out;
+        java.util.List<String> seasons = new java.util.ArrayList<>();
+        java.util.Iterator<String> it = eps.keys();
+        while (it.hasNext()) seasons.add(it.next());
+        java.util.Collections.sort(seasons, (a, b) -> Long.compare(parseLong(a), parseLong(b)));
+        String base = Store.server(c) + "/series/" + Uri.encode(Store.user(c)) + "/" + Uri.encode(Store.pass(c)) + "/";
+        for (String season : seasons) {
+            org.json.JSONArray arr = eps.optJSONArray(season);
+            if (arr == null) continue;
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject e = arr.optJSONObject(i);
+                if (e == null) continue;
+                String id = first(e, "id");
+                if (id == null) continue;
+                String ext = first(e, "container_extension");
+                long num = parseLong(first(e, "episode_num"));
+                String title = first(e, "title");
+                Media m = new Media(Media.EPISODE, parseLong(id), title == null ? "Episódio " + num : title);
+                m.sid = id;
+                m.skey = "x:episode:" + id;
+                m.dbKind = Db.EPISODE;
+                m.number = (int) num;
+                m.year = season;
+                m.subtitle = "T" + season + " · E" + num;
+                m.url = base + id + "." + (ext == null ? "mp4" : ext);
+                org.json.JSONObject info = e.optJSONObject("info");
+                if (info != null) {
+                    m.synopsis = first(info, "plot");
+                    m.poster = first(info, "movie_image");
+                    m.durationMin = (int) (parseLong(first(info, "duration_secs")) / 60);
+                }
+                out.add(m);
+            }
+        }
+        return out;
+    }
+
+    /** Programa atual e próximo de um canal (get_short_epg). {títuloAgora, títuloDepois, inícioSeg, fimSeg}. */
+    public static String[] shortEpg(Context c, String streamId) throws IOException {
+        if (streamId == null || !Store.XTREAM.equals(Store.type(c))) return null;
+        org.json.JSONObject o = json(c, api(c, "get_short_epg") + "&stream_id=" + Uri.encode(streamId) + "&limit=2");
+        org.json.JSONArray a = o.optJSONArray("epg_listings");
+        if (a == null || a.length() == 0) return null;
+        String[] r = new String[4];
+        for (int i = 0; i < Math.min(2, a.length()); i++) {
+            org.json.JSONObject e = a.optJSONObject(i);
+            if (e == null) continue;
+            r[i] = b64(first(e, "title"));
+            if (i == 0) {
+                r[2] = first(e, "start_timestamp");
+                r[3] = first(e, "stop_timestamp");
+            }
+        }
+        return r;
+    }
+
+    private static String b64(String s) {
+        if (s == null) return null;
+        try {
+            return new String(android.util.Base64.decode(s, android.util.Base64.DEFAULT), StandardCharsets.UTF_8).trim();
+        } catch (IllegalArgumentException e) {
+            return s;
+        }
+    }
+
     // ---------- M3U / M3U8 ----------
 
-    static void m3u(Context c, String url, Progress p) throws IOException {
+    public static void m3u(Context c, String url, Progress p) throws IOException {
         HttpURLConnection conn = null;
         InputStream in;
         if (url.startsWith("http://") || url.startsWith("https://")) {
@@ -254,10 +392,8 @@ final class Sync {
         Map<String, String> liveCats = new HashMap<>(), vodCats = new HashMap<>();
         int n = 0;
         try (BufferedReader br = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8), 32768);
-             Db.Writer wl = db.new Writer(Db.LIVE)) {
-            // Filmes e séries da M3U vão para a aba Filmes; o resto é ao vivo. Uma transação só para os dois tipos.
-            db.getWritableDatabase().delete("item", "kind=?", new String[] {Db.VOD});
-            db.getWritableDatabase().delete("cat", "kind=?", new String[] {Db.VOD});
+             Db.Writer wl = db.new Writer(Db.LIVE, Db.VOD, Db.SERIES)) {
+            // Filmes e séries da M3U vão para a aba Filmes; o resto é ao vivo. Uma transação só para tudo.
             String line, name = null, logo = null, group = null, epg = null, extGrp = null;
             boolean header = false;
             while ((line = br.readLine()) != null) {
@@ -293,7 +429,7 @@ final class Sync {
                         wl.cat(kind, g, g);
                     }
                     n++;
-                    wl.item(kind, g, "u:" + line, name, n, logo, line, epg, null, 0);
+                    wl.item(kind, g, "u:" + line, name, n, logo, line, epg, null, n, null);
                     if (n % 2000 == 0) p.on("Itens: " + n);
                     name = null;
                     logo = null;

@@ -1,0 +1,486 @@
+package com.lumen.play.screens;
+
+import android.content.Context;
+import android.database.Cursor;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.AdapterView;
+import android.widget.BaseAdapter;
+import android.widget.CursorAdapter;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.TextView;
+
+import com.lumen.play.data.Db;
+import com.lumen.play.data.Media;
+import com.lumen.play.data.Store;
+import com.lumen.play.data.Sync;
+import com.lumen.play.design.Art;
+import com.lumen.play.design.Cards;
+import com.lumen.play.design.GlassButton;
+import com.lumen.play.design.NavBar;
+import com.lumen.play.design.Theme;
+import com.lumen.play.util.Bg;
+import com.lumen.play.util.Images;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * TV ao Vivo (estrutura IPTV Plus): categorias à esquerda, canais no centro (lista virtualizada
+ * direto do SQLite) e, à direita, o canal selecionado com programa atual, próximo e progresso.
+ * OK assiste; segurar OK ou Menu favorita.
+ */
+public final class LiveScreen implements Screen {
+    private final Context c;
+    private final Host host;
+    private final FrameLayout root;
+    private final LinearLayout body;
+    private final ListView cats, chans;
+    private final CatAdapter catAdapter = new CatAdapter();
+    private ChanAdapter chanAdapter;
+    private final FrameLayout empty;
+    private final TextView emptyTitle, emptyBody;
+    private final GlassButton emptyBtn;
+    // painel de informações
+    private final ImageView infoLogo;
+    private final View infoArt;
+    private final TextView infoName, infoNum, nowTitle, nowTime, nextTitle;
+    private final Cards.Bar nowBar;
+    private String currentCid = Db.CAT_ALL;
+    private int pendingCat = -1;
+    private final Set<String> favs = new HashSet<>();
+    private long epgFor = -1;
+    private boolean loaded;
+
+    public LiveScreen(Context ctx, Host host) {
+        this.c = ctx;
+        this.host = host;
+        root = new FrameLayout(c);
+        body = new LinearLayout(c);
+        body.setOrientation(LinearLayout.HORIZONTAL);
+        body.setPadding(Theme.dp(Theme.EDGE - 16), Theme.dp(100), Theme.dp(Theme.EDGE - 16), Theme.dp(28));
+        body.setClipChildren(false);
+        root.addView(body, new FrameLayout.LayoutParams(-1, -1));
+
+        // categorias
+        cats = list();
+        cats.setAdapter(catAdapter);
+        body.addView(column(cats), new LinearLayout.LayoutParams(Theme.dp(230), -1));
+        // canais
+        chanAdapter = new ChanAdapter();
+        chans = list();
+        chans.setAdapter(chanAdapter);
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, -1, 1f);
+        cl.leftMargin = Theme.dp(16);
+        body.addView(column(chans), cl);
+        // painel do canal
+        LinearLayout info = new LinearLayout(c);
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.setPadding(Theme.dp(22), Theme.dp(22), Theme.dp(22), Theme.dp(22));
+        info.setBackground(Theme.glass(0x8C16161B, Theme.RIM, Theme.R_PANEL));
+        FrameLayout logoBox = new FrameLayout(c);
+        logoBox.setBackground(Theme.round(Theme.CARD, Theme.R_CARD));
+        infoArt = new View(c);
+        logoBox.addView(infoArt, new FrameLayout.LayoutParams(-1, -1));
+        infoLogo = new ImageView(c);
+        infoLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        FrameLayout.LayoutParams ll = new FrameLayout.LayoutParams(-1, -1);
+        ll.setMargins(Theme.dp(36), Theme.dp(26), Theme.dp(36), Theme.dp(26));
+        logoBox.addView(infoLogo, ll);
+        info.addView(logoBox, new LinearLayout.LayoutParams(-1, Theme.dp(150)));
+        infoNum = Theme.text(c, "", Theme.T_CAPTION, Theme.TEXT3, Theme.SEMI);
+        info.addView(infoNum, lp(18));
+        infoName = Theme.text(c, "", Theme.T_TITLE + 1, Theme.TEXT, Theme.BOLD);
+        infoName.setSingleLine(false);
+        infoName.setMaxLines(2);
+        info.addView(infoName, lp(6));
+        LinearLayout nowRow = new LinearLayout(c);
+        nowRow.setOrientation(LinearLayout.HORIZONTAL);
+        nowRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView live = Theme.text(c, "AO VIVO", Theme.T_MICRO, Theme.TEXT, Theme.BOLD);
+        live.setLetterSpacing(0.08f);
+        live.setPadding(Theme.dp(7), Theme.dp(3), Theme.dp(7), Theme.dp(3));
+        live.setBackground(Theme.round(Theme.LIVE, 5));
+        nowRow.addView(live);
+        nowTime = Theme.text(c, "", Theme.T_CAPTION, Theme.TEXT3, Theme.MED);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
+        tl.leftMargin = Theme.dp(10);
+        nowRow.addView(nowTime, tl);
+        info.addView(nowRow, lp(20));
+        nowTitle = Theme.text(c, "", Theme.T_HEADLINE, Theme.TEXT, Theme.SEMI);
+        nowTitle.setSingleLine(false);
+        nowTitle.setMaxLines(2);
+        info.addView(nowTitle, lp(10));
+        nowBar = (Cards.Bar) Cards.progress(c, 0, 3);
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, Theme.dp(3.5f));
+        bl.topMargin = Theme.dp(12);
+        info.addView(nowBar, bl);
+        nextTitle = Theme.text(c, "", Theme.T_CAPTION + 1, Theme.TEXT2, Theme.MED);
+        info.addView(nextTitle, lp(12));
+        View spacer = new View(c);
+        info.addView(spacer, new LinearLayout.LayoutParams(-1, 0, 1f));
+        TextView keys = Theme.text(c, "OK  assistir     Menu  favoritar", Theme.T_MICRO + 0.5f, Theme.TEXT3, Theme.MED);
+        info.addView(keys);
+        LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(Theme.dp(300), -1);
+        il.leftMargin = Theme.dp(16);
+        body.addView(info, il);
+
+        // estado vazio (sem lista / baixando)
+        empty = new FrameLayout(c);
+        LinearLayout ep = new LinearLayout(c);
+        ep.setOrientation(LinearLayout.VERTICAL);
+        ep.setGravity(Gravity.CENTER_HORIZONTAL);
+        ep.setClipChildren(false);
+        ep.setPadding(Theme.dp(48), Theme.dp(40), Theme.dp(48), Theme.dp(40));
+        ep.setBackground(Theme.glass(0x8C16161B, Theme.RIM, Theme.R_PANEL));
+        emptyTitle = Theme.text(c, "", Theme.T_LARGE, Theme.TEXT, Theme.BOLD);
+        ep.addView(emptyTitle);
+        emptyBody = Theme.text(c, "", Theme.T_BODY, Theme.TEXT2, Theme.REG);
+        emptyBody.setSingleLine(false);
+        emptyBody.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams ebl = new LinearLayout.LayoutParams(Theme.dp(420), -2);
+        ebl.topMargin = Theme.dp(12);
+        ep.addView(emptyBody, ebl);
+        emptyBtn = new GlassButton(c, "Ir para Ajustes");
+        LinearLayout.LayoutParams bbl = new LinearLayout.LayoutParams(-2, -2);
+        bbl.topMargin = Theme.dp(26);
+        ep.addView(emptyBtn, bbl);
+        emptyBtn.setOnClickListener(v -> host.openTab(NavBar.SETTINGS));
+        empty.addView(ep, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        empty.setClipChildren(false);
+        root.addView(empty, new FrameLayout.LayoutParams(-1, -1));
+
+        // comportamento
+        cats.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
+                pendingCat = pos;
+                cats.removeCallbacks(applyCat);
+                cats.postDelayed(applyCat, 220);
+            }
+
+            @Override public void onNothingSelected(AdapterView<?> p) {}
+        });
+        cats.setOnItemClickListener((p, v, pos, id) -> {
+            pendingCat = pos;
+            applyCat.run();
+            chans.requestFocus();
+        });
+        chans.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> p, View v, int pos, long id) { showInfo(pos); }
+
+            @Override public void onNothingSelected(AdapterView<?> p) {}
+        });
+        chans.setOnItemClickListener((p, v, pos, id) -> host.playChannel(currentCid, id));
+        chans.setOnItemLongClickListener((p, v, pos, id) -> {
+            toggleFav(pos);
+            return true;
+        });
+        chans.setOnKeyListener((v, code, e) -> {
+            if (code == KeyEvent.KEYCODE_MENU && e.getAction() == KeyEvent.ACTION_UP) {
+                toggleFav(chans.getSelectedItemPosition());
+                return true;
+            }
+            return code == KeyEvent.KEYCODE_MENU;
+        });
+    }
+
+    private static LinearLayout.LayoutParams lp(int topDp) {
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-1, -2);
+        l.topMargin = Theme.dp(topDp);
+        return l;
+    }
+
+    /** ListView com seleção de vidro (D-pad nativo, reciclagem de linhas). */
+    ListView list() {
+        ListView l = new ListView(c);
+        l.setDivider(null);
+        l.setDividerHeight(Theme.dp(4));
+        l.setVerticalScrollBarEnabled(false);
+        l.setSelector(Theme.glass(0x2EFFFFFF, 0x80FFFFFF, 12));
+        l.setDrawSelectorOnTop(false);
+        l.setItemsCanFocus(false);
+        l.setCacheColorHint(0);
+        l.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        l.setPadding(Theme.dp(8), Theme.dp(8), Theme.dp(8), Theme.dp(8));
+        l.setClipToPadding(false);
+        return l;
+    }
+
+    View column(View v) {
+        FrameLayout f = new FrameLayout(c);
+        f.setBackground(Theme.glass(0x8C16161B, Theme.RIM, Theme.R_PANEL));
+        f.setPadding(Theme.dp(4), Theme.dp(6), Theme.dp(4), Theme.dp(6));
+        f.addView(v, new FrameLayout.LayoutParams(-1, -1));
+        return f;
+    }
+
+    private final Runnable applyCat = () -> {
+        if (pendingCat < 0 || pendingCat >= catAdapter.getCount()) return;
+        String cid = catAdapter.cid(pendingCat);
+        if (cid.equals(currentCid) && chanAdapter.getCursor() != null) return;
+        currentCid = cid;
+        catAdapter.notifyDataSetChanged();
+        loadChannels();
+    };
+
+    // ---------- dados ----------
+
+    private void load() {
+        loaded = true;
+        Bg.run(() -> {
+            Db db = Db.get(c);
+            List<String[]> list = new ArrayList<>();
+            list.add(new String[] {Db.CAT_FAV, "Favoritos"});
+            list.add(new String[] {Db.CAT_ALL, "Todos os canais"});
+            try (Cursor cu = db.categories(Db.LIVE)) {
+                while (cu.moveToNext()) list.add(new String[] {cu.getString(1), cu.getString(2)});
+            }
+            Set<String> f = new HashSet<>();
+            try (Cursor cu = db.favorites(Db.LIVE, -1)) {
+                while (cu.moveToNext()) f.add(cu.getString(Db.C_KEY));
+            }
+            int total = db.count(Db.LIVE);
+            Bg.ui(() -> {
+                favs.clear();
+                favs.addAll(f);
+                catAdapter.set(list);
+                showEmpty(total == 0);
+                if (total == 0) return;
+                if (f.isEmpty() && Db.CAT_FAV.equals(currentCid)) currentCid = Db.CAT_ALL;
+                int sel = 1;
+                for (int i = 0; i < list.size(); i++) if (list.get(i)[0].equals(currentCid)) sel = i;
+                currentCid = list.get(sel)[0];
+                cats.setSelection(sel);
+                loadChannels();
+            });
+        });
+    }
+
+    private void loadChannels() {
+        final String cid = currentCid;
+        Bg.run(() -> {
+            Cursor cu = Db.get(c).items(Db.LIVE, cid);
+            cu.getCount(); // executa a consulta fora da thread principal
+            Bg.ui(() -> {
+                if (!cid.equals(currentCid)) {
+                    cu.close();
+                    return;
+                }
+                Cursor old = chanAdapter.swapCursor(cu);
+                if (old != null) old.close();
+                chans.setSelection(0);
+                showInfo(0);
+            });
+        });
+    }
+
+    private void showEmpty(boolean on) {
+        empty.setVisibility(on ? View.VISIBLE : View.GONE);
+        body.setVisibility(on ? View.GONE : View.VISIBLE);
+        if (!on) return;
+        if (host.syncing()) {
+            emptyTitle.setText("Baixando sua lista…");
+            emptyBody.setText(host.syncStatus());
+            emptyBtn.setVisibility(View.GONE);
+        } else if (!Store.configured(c)) {
+            emptyTitle.setText("Adicione sua lista");
+            emptyBody.setText("Cadastre seu servidor Xtream Codes ou link M3U em Ajustes para ver os canais aqui.");
+            emptyBtn.setVisibility(View.VISIBLE);
+        } else {
+            emptyTitle.setText("Nenhum canal ao vivo");
+            emptyBody.setText("Sua lista não trouxe canais ao vivo. Tente atualizar em Ajustes.");
+            emptyBtn.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private Media at(int pos) {
+        Cursor cu = chanAdapter.getCursor();
+        if (cu == null || pos < 0 || !cu.moveToPosition(pos)) return null;
+        return Db.media(cu);
+    }
+
+    private void showInfo(int pos) {
+        Media m = at(pos);
+        if (m == null) {
+            infoName.setText("");
+            return;
+        }
+        infoName.setText(m.title);
+        infoNum.setText(m.number > 0 ? "CANAL " + m.number : "CANAL");
+        infoArt.setBackground(m.poster == null ? new Art(Art.LOGO, m.seed, m.title) : null);
+        Images.load(infoLogo, m.poster, Theme.dp(228), Theme.dp(98));
+        nowTitle.setText(Store.XTREAM.equals(Store.type(c)) ? "Carregando programação…" : "Programação indisponível");
+        nowTime.setText("");
+        nextTitle.setText("");
+        nowBar.set(0);
+        nowBar.setVisibility(View.INVISIBLE);
+        final long id = m.id;
+        epgFor = id;
+        chans.removeCallbacks(epgTask);
+        epgTask = () -> Bg.run(() -> {
+            String[] e = null;
+            try {
+                e = Sync.shortEpg(c, m.sid);
+            } catch (Exception ignored) {
+                // sem EPG
+            }
+            final String[] fe = e;
+            Bg.ui(() -> {
+                if (epgFor != id) return;
+                if (fe == null || fe[0] == null) {
+                    nowTitle.setText("Programação indisponível");
+                    return;
+                }
+                nowTitle.setText(fe[0]);
+                nextTitle.setText(fe[1] == null ? "" : "A seguir: " + fe[1]);
+                try {
+                    long s = Long.parseLong(fe[2]) * 1000, en = Long.parseLong(fe[3]) * 1000;
+                    SimpleDateFormat f = new SimpleDateFormat("HH:mm", new Locale("pt", "BR"));
+                    nowTime.setText(f.format(new Date(s)) + " – " + f.format(new Date(en)));
+                    nowBar.set((System.currentTimeMillis() - s) / (float) Math.max(1, en - s));
+                    nowBar.setVisibility(View.VISIBLE);
+                } catch (Exception ignored) {
+                    // sem horário
+                }
+            });
+        });
+        chans.postDelayed(epgTask, 450);
+    }
+
+    private Runnable epgTask = () -> {};
+
+    private void toggleFav(int pos) {
+        Media m = at(pos);
+        if (m == null) return;
+        Bg.run(() -> {
+            boolean on = Db.get(c).toggleFav(m.skey, Db.LIVE);
+            Bg.ui(() -> {
+                if (on) favs.add(m.skey);
+                else favs.remove(m.skey);
+                chanAdapter.notifyDataSetChanged();
+                host.hint(on ? "★  " + m.title + " nos favoritos" : m.title + " saiu dos favoritos");
+                if (Db.CAT_FAV.equals(currentCid)) loadChannels();
+            });
+        });
+    }
+
+    // ---------- adapters ----------
+
+    private final class CatAdapter extends BaseAdapter {
+        private List<String[]> items = new ArrayList<>();
+
+        void set(List<String[]> l) {
+            items = l;
+            notifyDataSetChanged();
+        }
+
+        String cid(int pos) { return items.get(pos)[0]; }
+
+        @Override public int getCount() { return items.size(); }
+        @Override public Object getItem(int p) { return items.get(p); }
+        @Override public long getItemId(int p) { return p; }
+
+        @Override
+        public View getView(int pos, View v, ViewGroup parent) {
+            TextView t = (TextView) v;
+            if (t == null) {
+                t = Theme.text(c, "", Theme.T_BODY, Theme.TEXT2, Theme.MED);
+                t.setPadding(Theme.dp(16), Theme.dp(12), Theme.dp(16), Theme.dp(12));
+            }
+            String[] it = items.get(pos);
+            boolean cur = it[0].equals(currentCid);
+            t.setText(it[1]);
+            t.setTextColor(cur ? Theme.TEXT : Theme.TEXT2);
+            t.setTypeface(cur ? Theme.BOLD : Theme.MED);
+            return t;
+        }
+    }
+
+    private final class ChanAdapter extends CursorAdapter {
+        ChanAdapter() { super(c, null, 0); }
+
+        @Override
+        public View newView(Context ctx, Cursor cu, ViewGroup parent) {
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(Theme.dp(12), Theme.dp(8), Theme.dp(14), Theme.dp(8));
+            TextView num = Theme.text(ctx, "", Theme.T_CAPTION, Theme.TEXT3, Theme.SEMI);
+            num.setGravity(Gravity.END);
+            row.addView(num, new LinearLayout.LayoutParams(Theme.dp(38), -2));
+            FrameLayout box = new FrameLayout(ctx);
+            GradientDrawable g = Theme.round(0x14FFFFFF, 8);
+            box.setBackground(g);
+            ImageView logo = new ImageView(ctx);
+            logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            FrameLayout.LayoutParams il = new FrameLayout.LayoutParams(-1, -1);
+            il.setMargins(Theme.dp(5), Theme.dp(4), Theme.dp(5), Theme.dp(4));
+            box.addView(logo, il);
+            LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(Theme.dp(62), Theme.dp(38));
+            bl.leftMargin = Theme.dp(12);
+            row.addView(box, bl);
+            TextView name = Theme.text(ctx, "", Theme.T_BODY + 1, Theme.TEXT, Theme.SEMI);
+            LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(0, -2, 1f);
+            nl.leftMargin = Theme.dp(14);
+            row.addView(name, nl);
+            TextView star = Theme.text(ctx, "★", Theme.T_BODY, 0xFFFFD60A, Theme.BOLD);
+            row.addView(star);
+            row.setTag(new View[] {num, logo, name, star});
+            return row;
+        }
+
+        @Override
+        public void bindView(View v, Context ctx, Cursor cu) {
+            View[] h = (View[]) v.getTag();
+            int n = cu.getInt(Db.C_NUM);
+            ((TextView) h[0]).setText(n > 0 ? String.valueOf(n) : "");
+            Images.load((ImageView) h[1], cu.getString(Db.C_LOGO), Theme.dp(52), Theme.dp(30));
+            ((TextView) h[2]).setText(cu.getString(Db.C_NAME));
+            h[3].setVisibility(favs.contains(cu.getString(Db.C_KEY)) ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    // ---------- Screen ----------
+
+    @Override public View view() { return root; }
+
+    @Override
+    public View defaultFocus() { return empty.getVisibility() == View.VISIBLE ? emptyBtn : chans; }
+
+    @Override
+    public boolean onBack() {
+        if (chans.hasFocus()) {
+            cats.requestFocus();
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    public void onShow() {
+        if (!loaded) load();
+    }
+
+    @Override public void onHide() {}
+
+    @Override
+    public void onCatalogChanged() { load(); }
+
+    @Override
+    public void onSyncProgress(String status, boolean running) {
+        if (empty.getVisibility() == View.VISIBLE) showEmpty(true);
+    }
+}

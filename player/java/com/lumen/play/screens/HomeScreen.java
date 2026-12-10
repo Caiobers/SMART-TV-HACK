@@ -15,13 +15,20 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.lumen.play.data.Media;
+import com.lumen.play.data.Db;
+import com.lumen.play.design.NavBar;
 import com.lumen.play.data.Mock;
+import com.lumen.play.data.Store;
+import com.lumen.play.data.Sync;
+import com.lumen.play.util.Bg;
+import com.lumen.play.util.Images;
 import com.lumen.play.design.Art;
 import com.lumen.play.design.Cards;
 import com.lumen.play.design.GlassButton;
 import com.lumen.play.design.Shelf;
 import com.lumen.play.design.Theme;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -38,7 +45,7 @@ public final class HomeScreen implements Screen {
     private final Context c;
     private final Host host;
     private final FrameLayout root;
-    private final View[] backs = new View[2];
+    private final android.widget.ImageView[] backs = new android.widget.ImageView[2];
     private int front;
     private final FrameLayout heroBg;
     private final Page page;
@@ -46,7 +53,13 @@ public final class HomeScreen implements Screen {
     private final TextView eyebrow, title, synopsis;
     private final LinearLayout meta, dots;
     private final GlassButton play, list;
-    private final List<Media> featured = Mock.featured();
+    private List<Media> featured = Mock.featured();
+    /** true quando os dados vêm da lista do usuário (false = exemplo). */
+    private boolean real;
+    private LinearLayout content;
+    private final java.util.Map<String, Shelf> shelves = new java.util.HashMap<>();
+    private final java.util.Map<String, String> signatures = new java.util.HashMap<>();
+    private boolean loading;
     private int heroIndex;
     private int heroH;
     private boolean shown;
@@ -74,7 +87,8 @@ public final class HomeScreen implements Screen {
         FrameLayout arts = new FrameLayout(c);
         heroBg.addView(arts, new FrameLayout.LayoutParams(-1, -1));
         for (int i = 0; i < 2; i++) {
-            backs[i] = new View(c);
+            backs[i] = new android.widget.ImageView(c);
+            backs[i].setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
             backs[i].setAlpha(i == 0 ? 1f : 0f);
             arts.addView(backs[i], new FrameLayout.LayoutParams(-1, -1));
         }
@@ -88,7 +102,7 @@ public final class HomeScreen implements Screen {
 
         // 4) Conteúdo rolável.
         page = new Page(c);
-        LinearLayout content = new LinearLayout(c);
+        content = new LinearLayout(c);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setClipChildren(false);
         content.setClipToPadding(false);
@@ -139,16 +153,31 @@ public final class HomeScreen implements Screen {
         dlp.leftMargin = Theme.dp(28);
         dlp.gravity = Gravity.CENTER_VERTICAL;
         buttons.addView(dots, dlp);
-        for (int i = 0; i < featured.size(); i++) {
-            View d = new View(c);
-            LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(Theme.dp(6), Theme.dp(6));
-            l.leftMargin = i == 0 ? 0 : Theme.dp(6);
-            dots.addView(d, l);
-        }
         info.addView(buttons, lp(-2, -2, 22));
 
-        play.setOnClickListener(v -> host.hint("Exemplo: o player de vídeo chega na próxima etapa."));
-        list.setOnClickListener(v -> host.hint("“" + featured.get(heroIndex).title + "” adicionado à Minha Lista (exemplo)."));
+        play.setOnClickListener(v -> {
+            if (featured.isEmpty()) {
+                host.openTab(host.syncing() ? NavBar.SETTINGS : NavBar.LIVE);
+                return;
+            }
+            if (!real) {
+                host.hint("Exemplo: cadastre sua lista em Ajustes para assistir.");
+                return;
+            }
+            host.playVod(featured.get(heroIndex));
+        });
+        list.setOnClickListener(v -> {
+            if (featured.isEmpty()) return;
+            Media m = featured.get(heroIndex);
+            if (!real) {
+                host.hint("“" + m.title + "” adicionado à Minha Lista (exemplo).");
+                return;
+            }
+            Bg.run(() -> {
+                boolean on = Db.get(c).toggleFav(m.skey, Db.VOD);
+                Bg.ui(() -> host.hint(on ? "＋  " + m.title + " na Minha Lista" : m.title + " saiu da Minha Lista"));
+            });
+        });
         play.setOnKeyListener((v, code, e) -> {
             if (code == KeyEvent.KEYCODE_DPAD_LEFT && e.getAction() == KeyEvent.ACTION_DOWN) {
                 showHero(heroIndex - 1, -1);
@@ -164,7 +193,20 @@ public final class HomeScreen implements Screen {
             return false;
         });
 
-        // Fileiras
+        if (Store.configured(c)) {
+            featured = new ArrayList<>();
+            showHeroEmpty();
+            reload();
+        } else {
+            buildMock();
+            buildDots();
+            showHero(0, 0);
+        }
+    }
+
+    // ---------- dados ----------
+
+    private void buildMock() {
         Shelf cw = new Shelf(c, "Continuar Assistindo");
         for (Media m : Mock.continueWatching()) cw.add(click(Cards.wide(c, m), "Retomando “" + m.title + "” (exemplo)."));
         content.addView(cw, shelfLp(true));
@@ -180,8 +222,178 @@ public final class HomeScreen implements Screen {
         Shelf series = new Shelf(c, "Séries em Alta");
         for (Media m : Mock.trendingSeries()) series.add(click(Cards.poster(c, m), m.title + " · " + m.subtitle + " (exemplo)."));
         content.addView(series, shelfLp(false));
+    }
 
-        showHero(0, 0);
+    /** Lê as fileiras do banco (em segundo plano) e só refaz as que mudaram. */
+    private void reload() {
+        if (loading || !Store.configured(c)) return;
+        loading = true;
+        Bg.run(() -> {
+            Db db = Db.get(c);
+            List<Media> cw = db.continueWatching(15);
+            List<Media> fav = db.list(db.favorites(Db.LIVE, 20));
+            boolean favChannels = !fav.isEmpty();
+            List<Media> chans = favChannels ? fav : db.list(db.items(Db.LIVE, Db.CAT_ALL)).subList(0, 0);
+            if (!favChannels) {
+                android.database.Cursor cu = db.items(Db.LIVE, Db.CAT_ALL);
+                chans = new ArrayList<>();
+                try {
+                    while (cu.moveToNext() && chans.size() < 20) chans.add(Db.media(cu));
+                } finally {
+                    cu.close();
+                }
+            }
+            List<Media> recent = db.list(db.recent(Db.VOD, 20));
+            List<Media> ser = db.list(db.recent(Db.SERIES, 20));
+            List<Media> feat = new ArrayList<>(recent.subList(0, Math.min(6, recent.size())));
+            final List<Media> fchans = chans;
+            Bg.ui(() -> {
+                loading = false;
+                real = !(cw.isEmpty() && fchans.isEmpty() && recent.isEmpty() && ser.isEmpty());
+                setShelf("cw", "Continuar Assistindo", cw, 0);
+                setShelf("ch", favChannels ? "Canais Favoritos" : "Canais", fchans, favChannels ? 1 : 2);
+                setShelf("vod", "Adicionados Recentemente", recent, 3);
+                setShelf("ser", "Séries Recentes", ser, 4);
+                if (!sameKeys(featured, feat) && !feat.isEmpty()) {
+                    featured = feat;
+                    buildDots();
+                    showHero(0, 0);
+                    enrichFeatured();
+                } else if (feat.isEmpty() && featured.isEmpty()) {
+                    showHeroEmpty();
+                }
+            });
+        });
+    }
+
+    private static boolean sameKeys(List<Media> a, List<Media> b) {
+        if (a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) if (!String.valueOf(a.get(i).skey).equals(b.get(i).skey)) return false;
+        return true;
+    }
+
+    /** Busca sinopse, gênero, ano e arte larga dos destaques (get_vod_info), um por vez. */
+    private void enrichFeatured() {
+        final List<Media> list = featured;
+        Bg.run(() -> {
+            for (Media m : list) {
+                if (m.synopsis != null) continue;
+                try {
+                    Sync.vodInfo(c, m);
+                } catch (Exception ignored) {
+                    // segue sem detalhes
+                }
+                Bg.ui(() -> {
+                    if (featured != list || featured.get(heroIndex) != m) return;
+                    bindInfo(m);
+                    loadHeroArt(m, backs[front]);
+                });
+            }
+        });
+    }
+
+    /** kind: 0 continuar, 1 canais favoritos, 2 canais, 3 filmes, 4 séries. Refaz só se o conteúdo mudou. */
+    private void setShelf(String key, String title, List<Media> items, int kind) {
+        StringBuilder sig = new StringBuilder(title);
+        for (Media m : items) sig.append('|').append(m.skey).append(':').append(Math.round(m.progress * 50));
+        if (sig.toString().equals(signatures.get(key))) return;
+        signatures.put(key, sig.toString());
+        Shelf old = shelves.remove(key);
+        int at = -1;
+        int focusIndex = -1;
+        if (old != null) {
+            at = content.indexOfChild(old);
+            if (old.hasFocus()) {
+                View f = old.findFocus();
+                for (int i = 0; i < old.row.getChildCount(); i++) if (old.row.getChildAt(i).findFocus() == f) focusIndex = i;
+            }
+            content.removeView(old);
+        }
+        if (items.isEmpty()) return;
+        Shelf s = new Shelf(c, title);
+        for (Media m : items) {
+            Cards.Slot slot;
+            if (kind == 0) slot = Cards.wide(c, m);
+            else if (kind == 1 || kind == 2) slot = Cards.channel(c, m);
+            else slot = Cards.poster(c, m);
+            final Media fm = m;
+            slot.card.setOnClickListener(v -> {
+                if (kind == 0 || kind == 3) host.playVod(fm);
+                else if (kind == 4) host.openSeries(fm);
+                else host.playChannel(kind == 1 ? Db.CAT_FAV : Db.CAT_ALL, fm.id);
+            });
+            if (kind == 0) slot.card.setOnLongClickListener(v -> {
+                Bg.run(() -> Db.get(c).removeHistory(fm.skey));
+                host.hint("Removido de Continuar Assistindo");
+                v.postDelayed(this::reload, 300);
+                return true;
+            });
+            s.add(slot);
+        }
+        // Mantém a ordem das fileiras: continuar, canais, filmes, séries.
+        int pos = 1;
+        String[] order = {"cw", "ch", "vod", "ser"};
+        for (String k : order) {
+            if (k.equals(key)) break;
+            if (shelves.containsKey(k)) pos = content.indexOfChild(shelves.get(k)) + 1;
+        }
+        content.addView(s, at >= 0 ? at : pos, shelfLp(pos == 1));
+        shelves.put(key, s);
+        if (focusIndex >= 0) {
+            View target = s.row.getChildAt(Math.min(focusIndex, s.row.getChildCount() - 1));
+            if (target instanceof Cards.Slot) ((Cards.Slot) target).card.requestFocus();
+        }
+    }
+
+    private void buildDots() {
+        dots.removeAllViews();
+        if (featured.size() < 2) return;
+        for (int i = 0; i < featured.size(); i++) {
+            View d = new View(c);
+            LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(Theme.dp(6), Theme.dp(6));
+            l.leftMargin = i == 0 ? 0 : Theme.dp(6);
+            dots.addView(d, l);
+        }
+    }
+
+    private void showHeroEmpty() {
+        eyebrow.setText(host.syncing() ? "BAIXANDO SUA LISTA" : "LUMEN PLAY");
+        title.setText(host.syncing() ? "Quase lá…" : "Bem-vindo");
+        synopsis.setText(host.syncing() ? host.syncStatus()
+                : "Seus filmes recentes aparecem aqui em destaque assim que a lista terminar de baixar.");
+        meta.removeAllViews();
+        backs[front].setBackground(new Art(Art.BACKDROP, 7, null));
+        backs[front].setImageDrawable(null);
+    }
+
+    private void loadHeroArt(Media m, android.widget.ImageView target) {
+        String url = m.backdrop != null ? m.backdrop : m.poster;
+        if (url == null) return;
+        int w = c.getResources().getDisplayMetrics().widthPixels / 2, h = c.getResources().getDisplayMetrics().heightPixels / 2;
+        Images.get(c, url, w, h, bmp -> {
+            if (bmp == null || featured.isEmpty() || featured.get(heroIndex) != m) return;
+            target.setImageBitmap(bmp);
+            target.setAlpha(target == backs[front] ? target.getAlpha() : target.getAlpha());
+            host.setAmbient(Images.ambient(bmp));
+        });
+    }
+
+    @Override
+    public void onCatalogChanged() {
+        if (!Store.configured(c)) return;
+        if (!real && shelves.isEmpty()) {
+            // Saindo do modo exemplo: limpa as fileiras fictícias.
+            while (content.getChildCount() > 1) content.removeViewAt(1);
+            featured = new ArrayList<>();
+            dots.removeAllViews();
+        }
+        signatures.clear();
+        reload();
+    }
+
+    @Override
+    public void onSyncProgress(String status, boolean running) {
+        if (featured.isEmpty()) showHeroEmpty();
     }
 
     private Cards.Slot click(Cards.Slot s, String msg) {
@@ -211,16 +423,21 @@ public final class HomeScreen implements Screen {
 
     private void showHero(int index, int dir) {
         int n = featured.size();
+        if (n == 0) return;
         heroIndex = ((index % n) + n) % n;
         Media m = featured.get(heroIndex);
         Art art = new Art(Art.BACKDROP, m.seed, null);
 
         if (dir == 0) {
             backs[front].setBackground(art);
+            backs[front].setImageDrawable(null);
             bindInfo(m);
+            if (real) loadHeroArt(m, backs[front]);
         } else {
             int back = 1 - front;
             backs[back].setBackground(art);
+            backs[back].setImageDrawable(null);
+            if (real) loadHeroArt(m, backs[back]);
             backs[back].setAlpha(0f);
             backs[back].setScaleX(1.04f);
             backs[back].setScaleY(1.04f);
@@ -247,16 +464,18 @@ public final class HomeScreen implements Screen {
     }
 
     private void bindInfo(Media m) {
-        eyebrow.setText(m.kind == Media.SERIES ? "SÉRIE EM DESTAQUE" : "FILME EM DESTAQUE");
+        eyebrow.setText(!real ? "EXEMPLO · CADASTRE SUA LISTA EM AJUSTES"
+                : m.kind == Media.SERIES ? "SÉRIE EM DESTAQUE" : "ADICIONADO RECENTEMENTE");
         title.setText(m.title);
-        synopsis.setText(m.synopsis);
+        synopsis.setText(m.synopsis == null ? "" : m.synopsis);
+        if (real && m.rating != null && m.badges.length == 0) m.badges = new String[] {"★ " + m.rating};
         meta.removeAllViews();
         for (String b : m.badges) meta.addView(badge(b), badgeLp());
         if (m.age != null) meta.addView(age(m.age), badgeLp());
         StringBuilder sb = new StringBuilder();
         if (m.year != null) sb.append(m.year);
         if (m.genre != null) sb.append(sb.length() > 0 ? "  ·  " : "").append(m.genre);
-        if (m.durationMin > 0) sb.append("  ·  ").append(Cards.duration(m.durationMin));
+        if (m.durationMin > 0) sb.append(sb.length() > 0 ? "  ·  " : "").append(Cards.duration(m.durationMin));
         else if (m.subtitle != null) sb.append("  ·  ").append(m.subtitle);
         TextView t = Theme.text(c, sb, Theme.T_CAPTION + 1, Theme.TEXT2, Theme.MED);
         LinearLayout.LayoutParams l = badgeLp();
@@ -356,7 +575,8 @@ public final class HomeScreen implements Screen {
     @Override
     public void onShow() {
         shown = true;
-        host.setAmbient(new Art(Art.BACKDROP, featured.get(heroIndex).seed, null).ambient());
+        if (Store.configured(c)) reload();
+        if (!featured.isEmpty()) host.setAmbient(new Art(Art.BACKDROP, featured.get(heroIndex).seed, null).ambient());
         root.removeCallbacks(rotate);
         root.postDelayed(rotate, ROTATE_MS);
     }

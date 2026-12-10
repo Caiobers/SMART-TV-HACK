@@ -1,0 +1,431 @@
+package com.lumen.play.screens;
+
+import android.content.Context;
+import android.database.Cursor;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.AbsListView;
+import android.widget.AdapterView;
+import android.widget.BaseAdapter;
+import android.widget.CursorAdapter;
+import android.widget.FrameLayout;
+import android.widget.GridView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.TextView;
+
+import com.lumen.play.data.Db;
+import com.lumen.play.data.Media;
+import com.lumen.play.data.Store;
+import com.lumen.play.design.Art;
+import com.lumen.play.design.Cards;
+import com.lumen.play.design.FocusCard;
+import com.lumen.play.design.GlassButton;
+import com.lumen.play.design.NavBar;
+import com.lumen.play.design.Theme;
+import com.lumen.play.util.Bg;
+import com.lumen.play.util.Images;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Filmes ou Séries: categorias à esquerda e grade de pôsteres 2:3 (GridView reciclada, lida do SQLite).
+ * O pôster selecionado ganha o foco tvOS (escala com mola, sombra, título embaixo).
+ * OK abre (filme toca / série abre os episódios); segurar OK ou Menu = Minha Lista.
+ */
+public final class CatalogScreen implements Screen {
+    private final Context c;
+    private final Host host;
+    private final String kind;
+    private final FrameLayout root;
+    private final LinearLayout body;
+    private final ListView cats;
+    private final GridView grid;
+    private final CatAdapter catAdapter = new CatAdapter();
+    private GridAdapter gridAdapter;
+    private final FrameLayout empty;
+    private final TextView emptyTitle, emptyBody;
+    private final GlassButton emptyBtn;
+    private String currentCid = Db.CAT_ALL;
+    private int pendingCat = -1;
+    private final Set<String> favs = new HashSet<>();
+    private FocusCard activeCard;
+    private boolean loaded;
+
+    public CatalogScreen(Context ctx, Host host, String kind) {
+        this.c = ctx;
+        this.host = host;
+        this.kind = kind;
+        root = new FrameLayout(c);
+        body = new LinearLayout(c);
+        body.setOrientation(LinearLayout.HORIZONTAL);
+        body.setPadding(Theme.dp(Theme.EDGE - 16), Theme.dp(100), Theme.dp(Theme.EDGE - 30), 0);
+        body.setClipChildren(false);
+        root.addView(body, new FrameLayout.LayoutParams(-1, -1));
+
+        cats = new ListView(c);
+        cats.setDivider(null);
+        cats.setDividerHeight(Theme.dp(4));
+        cats.setVerticalScrollBarEnabled(false);
+        cats.setSelector(Theme.glass(0x2EFFFFFF, 0x80FFFFFF, 12));
+        cats.setCacheColorHint(0);
+        cats.setPadding(Theme.dp(8), Theme.dp(8), Theme.dp(8), Theme.dp(8));
+        cats.setClipToPadding(false);
+        cats.setAdapter(catAdapter);
+        FrameLayout cf = new FrameLayout(c);
+        cf.setBackground(Theme.glass(0x8C16161B, Theme.RIM, Theme.R_PANEL));
+        cf.setPadding(Theme.dp(4), Theme.dp(6), Theme.dp(4), Theme.dp(6));
+        cf.addView(cats, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(Theme.dp(230), -1);
+        cl.bottomMargin = Theme.dp(28);
+        body.addView(cf, cl);
+
+        grid = new GridView(c);
+        grid.setColumnWidth(Theme.dp(Cards.POSTER_W));
+        grid.setNumColumns(GridView.AUTO_FIT);
+        grid.setStretchMode(GridView.STRETCH_SPACING_UNIFORM);
+        grid.setHorizontalSpacing(Theme.dp(18));
+        grid.setVerticalSpacing(Theme.dp(10));
+        grid.setSelector(new android.graphics.drawable.ColorDrawable(0));
+        grid.setDrawSelectorOnTop(false);
+        grid.setVerticalScrollBarEnabled(false);
+        grid.setClipChildren(false);
+        grid.setClipToPadding(false);
+        grid.setPadding(Theme.dp(22), Theme.dp(16), Theme.dp(22), Theme.dp(60));
+        grid.setCacheColorHint(0);
+        gridAdapter = new GridAdapter();
+        grid.setAdapter(gridAdapter);
+        LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(0, -1, 1f);
+        gl.leftMargin = Theme.dp(6);
+        body.addView(grid, gl);
+
+        empty = new FrameLayout(c);
+        LinearLayout ep = new LinearLayout(c);
+        ep.setOrientation(LinearLayout.VERTICAL);
+        ep.setGravity(Gravity.CENTER_HORIZONTAL);
+        ep.setClipChildren(false);
+        ep.setPadding(Theme.dp(48), Theme.dp(40), Theme.dp(48), Theme.dp(40));
+        ep.setBackground(Theme.glass(0x8C16161B, Theme.RIM, Theme.R_PANEL));
+        emptyTitle = Theme.text(c, "", Theme.T_LARGE, Theme.TEXT, Theme.BOLD);
+        ep.addView(emptyTitle);
+        emptyBody = Theme.text(c, "", Theme.T_BODY, Theme.TEXT2, Theme.REG);
+        emptyBody.setSingleLine(false);
+        emptyBody.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams ebl = new LinearLayout.LayoutParams(Theme.dp(420), -2);
+        ebl.topMargin = Theme.dp(12);
+        ep.addView(emptyBody, ebl);
+        emptyBtn = new GlassButton(c, "Ir para Ajustes");
+        LinearLayout.LayoutParams bbl = new LinearLayout.LayoutParams(-2, -2);
+        bbl.topMargin = Theme.dp(26);
+        ep.addView(emptyBtn, bbl);
+        emptyBtn.setOnClickListener(v -> host.openTab(NavBar.SETTINGS));
+        empty.addView(ep, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        empty.setClipChildren(false);
+        root.addView(empty, new FrameLayout.LayoutParams(-1, -1));
+
+        cats.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
+                pendingCat = pos;
+                cats.removeCallbacks(applyCat);
+                cats.postDelayed(applyCat, 220);
+            }
+
+            @Override public void onNothingSelected(AdapterView<?> p) {}
+        });
+        cats.setOnItemClickListener((p, v, pos, id) -> {
+            pendingCat = pos;
+            applyCat.run();
+            grid.requestFocus();
+        });
+        grid.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> p, View v, int pos, long id) { activate(v); }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> p) { activate(null); }
+        });
+        grid.setOnFocusChangeListener((v, f) -> activate(f ? grid.getSelectedView() : null));
+        grid.setOnScrollListener(new AbsListView.OnScrollListener() {
+            @Override
+            public void onScrollStateChanged(AbsListView v, int s) {}
+
+            @Override
+            public void onScroll(AbsListView v, int first, int count, int total) {
+                if (grid.hasFocus()) grid.post(() -> activate(grid.getSelectedView()));
+            }
+        });
+        grid.setOnItemClickListener((p, v, pos, id) -> open(pos));
+        grid.setOnItemLongClickListener((p, v, pos, id) -> {
+            toggleFav(pos);
+            return true;
+        });
+        grid.setOnKeyListener((v, code, e) -> {
+            if (code == KeyEvent.KEYCODE_MENU && e.getAction() == KeyEvent.ACTION_UP) {
+                toggleFav(grid.getSelectedItemPosition());
+                return true;
+            }
+            return code == KeyEvent.KEYCODE_MENU;
+        });
+    }
+
+    private void activate(View cell) {
+        FocusCard next = cell == null ? null : ((Cell) cell.getTag()).card;
+        if (next == activeCard) return;
+        if (activeCard != null) activeCard.setActive(false);
+        activeCard = next;
+        if (next != null && grid.hasFocus()) next.setActive(true);
+    }
+
+    private final Runnable applyCat = () -> {
+        if (pendingCat < 0 || pendingCat >= catAdapter.getCount()) return;
+        String cid = catAdapter.cid(pendingCat);
+        if (cid.equals(currentCid) && gridAdapter.getCursor() != null) return;
+        currentCid = cid;
+        catAdapter.notifyDataSetChanged();
+        loadItems();
+    };
+
+    private String label() { return Db.SERIES.equals(kind) ? "séries" : "filmes"; }
+
+    private void load() {
+        loaded = true;
+        Bg.run(() -> {
+            Db db = Db.get(c);
+            List<String[]> list = new ArrayList<>();
+            list.add(new String[] {Db.CAT_FAV, "Minha Lista"});
+            list.add(new String[] {Db.CAT_ALL, Db.SERIES.equals(kind) ? "Todas as séries" : "Todos os filmes"});
+            try (Cursor cu = db.categories(kind)) {
+                while (cu.moveToNext()) list.add(new String[] {cu.getString(1), cu.getString(2)});
+            }
+            Set<String> f = new HashSet<>();
+            try (Cursor cu = db.favorites(kind, -1)) {
+                while (cu.moveToNext()) f.add(cu.getString(Db.C_KEY));
+            }
+            int total = db.count(kind);
+            Bg.ui(() -> {
+                favs.clear();
+                favs.addAll(f);
+                catAdapter.set(list);
+                showEmpty(total == 0);
+                if (total == 0) return;
+                if (f.isEmpty() && Db.CAT_FAV.equals(currentCid)) currentCid = Db.CAT_ALL;
+                int sel = 1;
+                for (int i = 0; i < list.size(); i++) if (list.get(i)[0].equals(currentCid)) sel = i;
+                currentCid = list.get(sel)[0];
+                cats.setSelection(sel);
+                loadItems();
+            });
+        });
+    }
+
+    private void loadItems() {
+        final String cid = currentCid;
+        Bg.run(() -> {
+            Cursor cu = Db.get(c).items(kind, cid);
+            cu.getCount();
+            Bg.ui(() -> {
+                if (!cid.equals(currentCid)) {
+                    cu.close();
+                    return;
+                }
+                activate(null);
+                Cursor old = gridAdapter.swapCursor(cu);
+                if (old != null) old.close();
+                grid.setSelection(0);
+            });
+        });
+    }
+
+    private void showEmpty(boolean on) {
+        empty.setVisibility(on ? View.VISIBLE : View.GONE);
+        body.setVisibility(on ? View.GONE : View.VISIBLE);
+        if (!on) return;
+        if (host.syncing()) {
+            emptyTitle.setText("Baixando sua lista…");
+            emptyBody.setText(host.syncStatus());
+            emptyBtn.setVisibility(View.GONE);
+        } else if (!Store.configured(c)) {
+            emptyTitle.setText("Adicione sua lista");
+            emptyBody.setText("Cadastre seu servidor Xtream Codes ou link M3U em Ajustes para ver os " + label() + " aqui.");
+            emptyBtn.setVisibility(View.VISIBLE);
+        } else {
+            emptyTitle.setText(Db.SERIES.equals(kind) ? "Nenhuma série" : "Nenhum filme");
+            emptyBody.setText("Sua lista não trouxe " + label() + ". Tente atualizar em Ajustes.");
+            emptyBtn.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private Media at(int pos) {
+        Cursor cu = gridAdapter.getCursor();
+        if (cu == null || pos < 0 || !cu.moveToPosition(pos)) return null;
+        return Db.media(cu);
+    }
+
+    private void open(int pos) {
+        Media m = at(pos);
+        if (m == null) return;
+        if (Db.SERIES.equals(kind)) host.openSeries(m);
+        else host.playVod(m);
+    }
+
+    private void toggleFav(int pos) {
+        Media m = at(pos);
+        if (m == null) return;
+        Bg.run(() -> {
+            boolean on = Db.get(c).toggleFav(m.skey, kind);
+            Bg.ui(() -> {
+                if (on) favs.add(m.skey);
+                else favs.remove(m.skey);
+                gridAdapter.notifyDataSetChanged();
+                host.hint(on ? "＋  " + m.title + " na Minha Lista" : m.title + " saiu da Minha Lista");
+                if (Db.CAT_FAV.equals(currentCid)) loadItems();
+            });
+        });
+    }
+
+    // ---------- adapters ----------
+
+    private final class CatAdapter extends BaseAdapter {
+        private List<String[]> items = new ArrayList<>();
+
+        void set(List<String[]> l) {
+            items = l;
+            notifyDataSetChanged();
+        }
+
+        String cid(int pos) { return items.get(pos)[0]; }
+
+        @Override public int getCount() { return items.size(); }
+        @Override public Object getItem(int p) { return items.get(p); }
+        @Override public long getItemId(int p) { return p; }
+
+        @Override
+        public View getView(int pos, View v, ViewGroup parent) {
+            TextView t = (TextView) v;
+            if (t == null) {
+                t = Theme.text(c, "", Theme.T_BODY, Theme.TEXT2, Theme.MED);
+                t.setPadding(Theme.dp(16), Theme.dp(12), Theme.dp(16), Theme.dp(12));
+            }
+            String[] it = items.get(pos);
+            boolean cur = it[0].equals(currentCid);
+            t.setText(it[1]);
+            t.setTextColor(cur ? Theme.TEXT : Theme.TEXT2);
+            t.setTypeface(cur ? Theme.BOLD : Theme.MED);
+            return t;
+        }
+    }
+
+    private static final class Cell {
+        FocusCard card;
+        FrameLayout art;
+        ImageView img;
+        TextView title, badge;
+    }
+
+    private final class GridAdapter extends CursorAdapter {
+        GridAdapter() { super(c, null, 0); }
+
+        @Override
+        public View newView(Context ctx, Cursor cu, ViewGroup parent) {
+            LinearLayout col = new LinearLayout(ctx);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setClipChildren(false);
+            col.setClipToPadding(false);
+            col.setPadding(0, Theme.dp(10), 0, Theme.dp(6));
+            Cell h = new Cell();
+            h.card = new FocusCard(ctx, Theme.R_POSTER);
+            h.card.setFocusable(false);
+            h.card.setClickable(false);
+            h.card.focusScale = Theme.SCALE_POSTER;
+            h.art = new FrameLayout(ctx);
+            h.img = new ImageView(ctx);
+            h.img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            h.art.addView(h.img, new FrameLayout.LayoutParams(-1, -1));
+            h.card.addView(h.art, new FrameLayout.LayoutParams(-1, -1));
+            h.card.setArt(h.art);
+            h.badge = Theme.text(ctx, "", Theme.T_MICRO, Theme.TEXT, Theme.BOLD);
+            h.badge.setPadding(Theme.dp(7), Theme.dp(3), Theme.dp(7), Theme.dp(3));
+            h.badge.setBackground(Theme.glass(0xB3101014, Theme.RIM, Theme.R_PILL));
+            FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+            bl.setMargins(0, Theme.dp(8), Theme.dp(8), 0);
+            h.card.addView(h.badge, bl);
+            col.addView(h.card, new LinearLayout.LayoutParams(Theme.dp(Cards.POSTER_W), Theme.dp(Cards.POSTER_H)));
+            h.title = Theme.text(ctx, "", Theme.T_CAPTION, Theme.TEXT2, Theme.SEMI);
+            h.title.setGravity(Gravity.CENTER_HORIZONTAL);
+            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(Theme.dp(Cards.POSTER_W), -2);
+            tl.topMargin = Theme.dp(12);
+            col.addView(h.title, tl);
+            h.card.onFocus = (v, f) -> {
+                h.title.setTextColor(f ? Theme.TEXT : Theme.TEXT2);
+                h.title.animate().translationY(f ? Theme.dp(5) : 0).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
+            };
+            col.setTag(h);
+            return col;
+        }
+
+        @Override
+        public void bindView(View v, Context ctx, Cursor cu) {
+            Cell h = (Cell) v.getTag();
+            if (h.card == activeCard) activeCard = null;
+            h.card.reset();
+            h.title.setTranslationY(0);
+            h.title.setTextColor(Theme.TEXT2);
+            String name = cu.getString(Db.C_NAME);
+            h.art.setBackground(new Art(Art.POSTER, cu.getLong(Db.C_ID) * 31 + name.hashCode(), name));
+            Images.load(h.img, cu.getString(Db.C_LOGO), Theme.dp(Cards.POSTER_W), Theme.dp(Cards.POSTER_H));
+            h.title.setText(name);
+            boolean fav = favs.contains(cu.getString(Db.C_KEY));
+            String r = cu.getString(Db.C_RATING);
+            String badge = fav ? "✓" : (r != null && !r.isEmpty() && !"0".equals(r) ? "★ " + shortRating(r) : null);
+            h.badge.setText(badge == null ? "" : badge);
+            h.badge.setVisibility(badge == null ? View.GONE : View.VISIBLE);
+        }
+    }
+
+    private static String shortRating(String r) {
+        try {
+            double d = Double.parseDouble(r);
+            if (d > 10) d = d / 10;
+            return String.format(java.util.Locale.ROOT, "%.1f", d);
+        } catch (NumberFormatException e) {
+            return r;
+        }
+    }
+
+    // ---------- Screen ----------
+
+    @Override public View view() { return root; }
+
+    @Override
+    public View defaultFocus() { return empty.getVisibility() == View.VISIBLE ? emptyBtn : grid; }
+
+    @Override
+    public boolean onBack() {
+        if (grid.hasFocus()) {
+            cats.requestFocus();
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    public void onShow() {
+        if (!loaded) load();
+    }
+
+    @Override public void onHide() {}
+
+    @Override public void onCatalogChanged() { load(); }
+
+    @Override
+    public void onSyncProgress(String status, boolean running) {
+        if (empty.getVisibility() == View.VISIBLE) showEmpty(true);
+    }
+}
