@@ -173,6 +173,8 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         super.onNewIntent(intent);
         if (saver != null) saver.close(false);
         armIdle();
+        // Teste/diagnóstico: am start -n com.lumen.launcher/.MainActivity --ez saver true
+        if (intent.getBooleanExtra("saver", false)) Bg.UI.postDelayed(this::startSaver, 1500);
         boolean alreadyHome = hasWindowFocus()
                 && (intent.getFlags() & Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT) == 0;
         closeSheet();

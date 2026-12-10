@@ -5,6 +5,7 @@ import android.content.Context;
 import android.graphics.SurfaceTexture;
 import android.graphics.drawable.GradientDrawable;
 import android.media.MediaPlayer;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.Surface;
 import android.view.TextureView;
@@ -34,6 +35,7 @@ import java.util.Random;
  * ao fechar, o player é liberado e a view sai da hierarquia.
  */
 final class AerialScreensaver extends FrameLayout implements TextureView.SurfaceTextureListener {
+    static final String TAG = "LumenAerial";
 
     /** Feed público do projeto AerialViews (redireciona para raw.githubusercontent.com). */
     static final String FEED = "https://github.com/theothernt/AerialViews/raw/HEAD/app/src/main/res/raw/tvos26.json";
@@ -82,7 +84,7 @@ final class AerialScreensaver extends FrameLayout implements TextureView.Surface
     private final TextView place, hint;
     private final TopBar clock;
     private final Random rnd = new Random();
-    private final Runnable timeout = this::next;
+    private final Runnable timeout = this::onTimeout;
 
     private List<Clip> clips = new ArrayList<>();
     private MediaPlayer mp;
@@ -198,6 +200,7 @@ final class AerialScreensaver extends FrameLayout implements TextureView.Surface
             post(this::next);
             return;
         }
+        Log.i(TAG, "tocando [" + c.label + "] " + url);
         final Clip clip = c;
         MediaPlayer p = new MediaPlayer();
         mp = p;
@@ -208,6 +211,7 @@ final class AerialScreensaver extends FrameLayout implements TextureView.Surface
             p.setOnPreparedListener(x -> {
                 if (x != mp) return;
                 removeCallbacks(timeout);
+                Log.i(TAG, "pronto: " + x.getVideoWidth() + "x" + x.getVideoHeight());
                 failures = 0;
                 x.setVolume(0f, 0f);
                 x.start();
@@ -219,6 +223,7 @@ final class AerialScreensaver extends FrameLayout implements TextureView.Surface
                 video.animate().alpha(0f).setDuration(FADE_OUT_MS).withEndAction(this::next).start();
             });
             p.setOnErrorListener((x, what, extra) -> {
+                Log.w(TAG, "erro do player what=" + what + " extra=" + extra);
                 if (x == mp) {
                     failures++;
                     post(this::next); // falha: pula em silêncio para outro vídeo
@@ -229,9 +234,18 @@ final class AerialScreensaver extends FrameLayout implements TextureView.Surface
             p.prepareAsync();
             postDelayed(timeout, PREPARE_TIMEOUT_MS);
         } catch (Exception e) {
+            Log.w(TAG, "falha ao abrir o vídeo", e);
             failures++;
             post(this::next);
         }
+    }
+
+    private void onTimeout() {
+        if (mp != null) {
+            Log.w(TAG, "tempo esgotado carregando o vídeo");
+            failures++;
+        }
+        next();
     }
 
     private void showPlace(String label) {
@@ -301,7 +315,8 @@ final class AerialScreensaver extends FrameLayout implements TextureView.Surface
                     }
                     if (!tmp.renameTo(f)) tmp.delete();
                 }
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "feed indisponível: " + e);
                 l = null;
             }
         }
@@ -312,7 +327,11 @@ final class AerialScreensaver extends FrameLayout implements TextureView.Surface
                 l = null;
             }
         }
-        if (l == null || l.isEmpty()) l = fallback();
+        if (l == null || l.isEmpty()) {
+            Log.i(TAG, "usando a lista embutida");
+            l = fallback();
+        }
+        Log.i(TAG, l.size() + " vídeos na lista");
         return l;
     }
 
