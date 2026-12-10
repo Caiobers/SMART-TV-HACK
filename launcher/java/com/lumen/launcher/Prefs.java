@@ -83,8 +83,8 @@ final class Prefs {
 
     void setScreensaver(boolean v) { sp.edit().putBoolean(K_SAVER, v).apply(); }
 
-    /** 4K SDR em vez de 1080p SDR (padrão: 1080p, mais leve para a TV low_ram). */
-    boolean screensaver4k() { return sp.getBoolean(K_SAVER_4K, false); }
+    /** 4K SDR (HEVC) em vez de 1080p H.264 (padrão: 4K; com falha cai para 1080p). */
+    boolean screensaver4k() { return sp.getBoolean(K_SAVER_4K, true); }
 
     void setScreensaver4k(boolean v) { sp.edit().putBoolean(K_SAVER_4K, v).apply(); }
 
