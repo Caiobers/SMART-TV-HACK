@@ -23,7 +23,8 @@ import android.view.animation.LinearInterpolator;
  */
 final class AuroraView extends View {
     static final int BASE = 0xFF06080E;
-    private static final long CYCLE_MS = 30_000L;
+    /** 60 s: as manchas fazem 2 voltas (30 s cada) e o brilho faz 1 vai-e-volta, vivo -> escuro -> vivo. */
+    private static final long CYCLE_MS = 60_000L;
     private static final long FRAME_MS = 42L; // ~24 fps
 
     /** {x, y, raio(fração do maior lado), amplitudeX, amplitudeY, freqX, freqY, freqPulso, fase} */
@@ -82,9 +83,10 @@ final class AuroraView extends View {
             if (s == null) continue;
             float[] b = BLOBS[i];
             float ph = b[8];
-            float cx = w * (b[0] + b[3] * (float) Math.sin(tau * (t * b[5] + ph)));
-            float cy = h * (b[1] + b[4] * (float) Math.cos(tau * (t * b[6] + ph)));
-            float sc = 1f + 0.10f * (float) Math.sin(tau * (t * b[7] + ph * 1.7f));
+            float tm = t * 2f; // movimento no mesmo ritmo de antes (30 s por volta)
+            float cx = w * (b[0] + b[3] * (float) Math.sin(tau * (tm * b[5] + ph)));
+            float cy = h * (b[1] + b[4] * (float) Math.cos(tau * (tm * b[6] + ph)));
+            float sc = 1f + 0.10f * (float) Math.sin(tau * (tm * b[7] + ph * 1.7f));
             m.setScale(sc, sc);
             m.postTranslate(cx, cy);
             s.setLocalMatrix(m);
@@ -96,7 +98,11 @@ final class AuroraView extends View {
         paint.setShader(bottom);
         c.drawRect(0, 0, w, h, paint);
         paint.setShader(null);
-        c.drawColor(0x14000000); // scrim geral bem leve (cores vivas, textos ainda legíveis)
+        // Intercala cores vivas e escuras: escurece devagar até um tom profundo e volta (suave, sem degrau).
+        float dark = 0.5f - 0.5f * (float) Math.cos(tau * t); // 0 = vivo, 1 = escuro
+        dark = dark * dark * (3f - 2f * dark);
+        int a = 0x14 + Math.round(dark * (0xB4 - 0x14));
+        c.drawColor(a << 24); // no vivo, scrim bem leve; no escuro, só um brilho fundo das cores
     }
 
     void start() {
