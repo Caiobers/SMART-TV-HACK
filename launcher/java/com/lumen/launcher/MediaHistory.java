@@ -47,7 +47,11 @@ final class MediaHistory {
         String pkg, title, sub, art;
         long pos, when;
         boolean artTried;
+        transient int state;
     }
+
+    /** Sessão tocando (ou pausada) na última leitura; null se nada ativo. */
+    private static volatile Entry current;
 
     /** Chamado (na thread principal) quando chega uma capa/miniatura nova. */
     static volatile Runnable onArt;
@@ -57,6 +61,10 @@ final class MediaHistory {
     static synchronized void poll(Context c) {
         if (!allowed(c)) return;
         List<Entry> now = readSessions(c.getPackageName());
+        Entry cur = null;
+        for (Entry e : now) if (e.state == 3) { cur = e; break; }
+        if (cur == null) for (Entry e : now) if (e.state == 2) { cur = e; break; }
+        current = cur;
         if (now.isEmpty()) return;
         List<Entry> hist = read(c);
         for (Entry e : now) {
@@ -98,6 +106,22 @@ final class MediaHistory {
             out.add(it);
         }
         return out;
+    }
+
+    /** "Tocando agora": a sessão atual, com a capa do histórico se já tiver sido baixada. */
+    static synchronized ContinueRepo.Item nowPlaying(Context c) {
+        Entry e = current;
+        if (e == null) return null;
+        AppRepo.App a = AppRepo.get(e.pkg);
+        if (a == null) return null;
+        ContinueRepo.Item it = new ContinueRepo.Item();
+        it.kind = ContinueRepo.MEDIA;
+        it.pkg = e.pkg;
+        it.title = e.title;
+        it.subtitle = e.sub == null ? a.label : e.sub + " · " + a.label;
+        it.playing = e.state == 3;
+        for (Entry h : read(c)) if (h.pkg.equals(e.pkg) && h.title.equals(e.title)) it.image = h.art;
+        return it;
     }
 
     static synchronized void remove(Context c, String pkg, String title) {
@@ -171,6 +195,7 @@ final class MediaHistory {
         if (state == 3 && updated > 0) pos += Math.max(0, SystemClock.elapsedRealtime() - updated);
         e.pos = pos;
         e.when = System.currentTimeMillis();
+        e.state = state;
         out.add(e);
     }
 

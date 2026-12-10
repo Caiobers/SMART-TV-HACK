@@ -11,7 +11,8 @@ import android.graphics.drawable.Drawable;
 
 /** Ícones vetoriais desenhados em código (grade 24x24): zero bytes de imagem no APK. */
 final class Glyph extends Drawable {
-    static final int WIFI = 0, WIFI_OFF = 1, ETHERNET = 2, GRID = 3, GEAR = 4, CONTROLLER = 5, CHEVRON = 6, CHECK = 7;
+    static final int WIFI = 0, WIFI_OFF = 1, ETHERNET = 2, GRID = 3, GEAR = 4, CONTROLLER = 5, CHEVRON = 6, CHECK = 7,
+            PLAY = 8, PAUSE = 9, PREV = 10, NEXT = 11;
 
     int type;
     private int level = 3;
@@ -138,6 +139,39 @@ final class Glyph extends Drawable {
                 path.lineTo(19.5f, 6.5f);
                 c.drawPath(path, p);
                 break;
+            case PLAY:
+                fill();
+                path.reset();
+                path.moveTo(8, 5);
+                path.lineTo(19, 12);
+                path.lineTo(8, 19);
+                path.close();
+                c.drawPath(path, p);
+                break;
+            case PAUSE:
+                fill();
+                r.set(6.5f, 5, 10.5f, 19);
+                c.drawRoundRect(r, 1.2f, 1.2f, p);
+                r.set(13.5f, 5, 17.5f, 19);
+                c.drawRoundRect(r, 1.2f, 1.2f, p);
+                break;
+            case PREV:
+            case NEXT: {
+                fill();
+                boolean next = type == NEXT;
+                c.save();
+                if (!next) c.scale(-1, 1, 12, 12);
+                path.reset();
+                path.moveTo(5, 6);
+                path.lineTo(14, 12);
+                path.lineTo(5, 18);
+                path.close();
+                c.drawPath(path, p);
+                r.set(15.5f, 6, 18.5f, 18);
+                c.drawRoundRect(r, 1f, 1f, p);
+                c.restore();
+                break;
+            }
             default:
                 break;
         }

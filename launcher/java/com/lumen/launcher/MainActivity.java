@@ -61,7 +61,12 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
     private TextView contTitle;
     private Rows.Rail contRail, dockRail;
     private Rows.FocusRow contRow, dockRow;
-    private LinearLayout heroText, contSection;
+    private LinearLayout heroText, contSection, nowSection;
+    private ImageView nowArt;
+    private TextView nowTitle, nowSub;
+    private Glyph nowPlayGlyph;
+    private FocusCard nowPlayBtn;
+    private ContinueRepo.Item nowItem;
     private TextView heroTitle;
     private List<ContinueRepo.Item> contItems = new ArrayList<>();
     private TopBar bar;
@@ -250,6 +255,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         contSection.setOrientation(LinearLayout.VERTICAL);
         contSection.setClipChildren(false);
         contSection.setClipToPadding(false);
+        buildNowPlaying();
         contTitle = Ui.text(this, "Continue Assistindo", 15, Ui.TEXT2, Ui.SEMI);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(WRAP, WRAP);
         tp.setMarginStart(Ui.dp(MARGIN));
@@ -275,7 +281,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
     private boolean contShown;
 
     private boolean hasContinue() {
-        return prefs.showContinue() && contRow.getChildCount() > 0;
+        return nowItem != null || prefs.showContinue() && contRow.getChildCount() > 0;
     }
 
     private void showContinue() {
@@ -288,10 +294,12 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         home.animate().translationY(0f).setDuration(280).setInterpolator(Ui.OUT).start();
         contSection.animate().alpha(1f).setDuration(260).setInterpolator(Ui.OUT).start();
         setHero(null);
-        View target = null;
+        if (nowItem != null) {
+            nowPlayBtn.requestFocus();
+            return;
+        }
         ArrayList<View> fs = contRow.getFocusables(View.FOCUS_DOWN);
-        if (!fs.isEmpty()) target = fs.get(0);
-        if (target != null) target.requestFocus();
+        if (!fs.isEmpty()) fs.get(0).requestFocus();
     }
 
     private void hideContinue(boolean focusDock) {
@@ -380,7 +388,12 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         String iptv = prefs.iptv();
         Bg.run(() -> {
             List<ContinueRepo.Item> items = ContinueRepo.load(app, iptv);
-            Bg.ui(() -> bindContinue(items));
+            ContinueRepo.Item playing = MediaHistory.nowPlaying(app);
+            Bg.ui(() -> {
+                if (isDestroyed()) return;
+                bindNowPlaying(playing);
+                bindContinue(items);
+            });
         });
     }
 
@@ -576,11 +589,152 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
             return true;
         }
         if (code == KeyEvent.KEYCODE_DPAD_UP) {
-            hideContinue(true);
+            if (nowItem != null) nowPlayBtn.requestFocus();
+            else hideContinue(true);
             return true;
         }
         return false;
     };
+
+    private final View.OnKeyListener nowKeys = (v, code, e) -> {
+        if (e.getAction() != KeyEvent.ACTION_DOWN) return false;
+        if (code == KeyEvent.KEYCODE_DPAD_UP) {
+            hideContinue(true);
+            return true;
+        }
+        if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+            ArrayList<View> fs = new ArrayList<>();
+            if (contRail.getVisibility() == View.VISIBLE) contRow.addFocusables(fs, View.FOCUS_DOWN);
+            if (!fs.isEmpty()) fs.get(0).requestFocus();
+            else openDrawer();
+            return true;
+        }
+        return false;
+    };
+
+    // ------------------------------------------------------------------ Tocando agora
+
+    private void buildNowPlaying() {
+        nowSection = new LinearLayout(this);
+        nowSection.setOrientation(LinearLayout.VERTICAL);
+        nowSection.setClipChildren(false);
+        nowSection.setClipToPadding(false);
+        nowSection.setVisibility(View.GONE);
+        TextView label = Ui.text(this, "Tocando agora", 15, Ui.TEXT2, Ui.SEMI);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        lp.setMarginStart(Ui.dp(MARGIN));
+        lp.topMargin = Ui.dp(22);
+        nowSection.addView(label, lp);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
+        row.setPadding(Ui.dp(MARGIN), Ui.dp(14), Ui.dp(MARGIN), 0);
+
+        // Capa + título: abre o app que está tocando.
+        FocusCard info = new FocusCard(this, 18);
+        info.focusScale = 1.04f;
+        LinearLayout inner = new LinearLayout(this);
+        inner.setOrientation(LinearLayout.HORIZONTAL);
+        inner.setGravity(Gravity.CENTER_VERTICAL);
+        inner.setPadding(Ui.dp(10), Ui.dp(10), Ui.dp(20), Ui.dp(10));
+        nowArt = new ImageView(this);
+        nowArt.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        nowArt.setBackground(Ui.round(0x33FFFFFF, 12));
+        nowArt.setClipToOutline(true);
+        inner.addView(nowArt, new LinearLayout.LayoutParams(Ui.dp(60), Ui.dp(60)));
+        LinearLayout txt = new LinearLayout(this);
+        txt.setOrientation(LinearLayout.VERTICAL);
+        nowTitle = Ui.text(this, "", 17, Ui.WHITE, Ui.SEMI);
+        nowSub = Ui.text(this, "", 13, Ui.TEXT2, Ui.REG);
+        txt.addView(nowTitle);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        sp.topMargin = Ui.dp(4);
+        txt.addView(nowSub, sp);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(Ui.dp(340), WRAP);
+        tl.setMarginStart(Ui.dp(14));
+        inner.addView(txt, tl);
+        info.addView(inner, new FrameLayout.LayoutParams(WRAP, WRAP));
+        info.setOnClickListener(v -> {
+            AppRepo.App a = nowItem == null ? null : AppRepo.get(nowItem.pkg);
+            if (a != null) launch(a, v);
+        });
+        info.setOnKeyListener(nowKeys);
+        row.addView(info, new LinearLayout.LayoutParams(WRAP, WRAP));
+
+        row.addView(mediaButton(Glyph.PREV, KeyEvent.KEYCODE_MEDIA_PREVIOUS), mediaLp(28));
+        nowPlayBtn = mediaButton(Glyph.PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
+        nowPlayGlyph = (Glyph) ((ImageView) nowPlayBtn.getChildAt(0)).getDrawable();
+        row.addView(nowPlayBtn, mediaLp(18));
+        row.addView(mediaButton(Glyph.NEXT, KeyEvent.KEYCODE_MEDIA_NEXT), mediaLp(18));
+        nowSection.addView(row);
+        contSection.addView(nowSection, new LinearLayout.LayoutParams(MATCH, WRAP));
+    }
+
+    private LinearLayout.LayoutParams mediaLp(int startDp) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(56), Ui.dp(56));
+        lp.setMarginStart(Ui.dp(startDp));
+        return lp;
+    }
+
+    private FocusCard mediaButton(int glyph, int keyCode) {
+        FocusCard b = new FocusCard(this, 28);
+        b.focusScale = 1.12f;
+        ImageView iv = new ImageView(this);
+        iv.setImageDrawable(new Glyph(glyph, Ui.WHITE));
+        b.addView(iv, new FrameLayout.LayoutParams(Ui.dp(24), Ui.dp(24), Gravity.CENTER));
+        b.setOnClickListener(v -> {
+            sendMediaKey(keyCode);
+            if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && nowItem != null) {
+                nowItem.playing = !nowItem.playing; // resposta imediata; a leitura seguinte confirma
+                nowPlayGlyph.setType(nowItem.playing ? Glyph.PAUSE : Glyph.PLAY, 3);
+            }
+            Bg.UI.postDelayed(() -> {
+                if (!isDestroyed()) loadContinue(true);
+            }, 900);
+        });
+        b.setOnKeyListener(nowKeys);
+        return b;
+    }
+
+    /** Envia a tecla de mídia para a sessão ativa (Spotify, YouTube...): API pública, sem permissão extra. */
+    private void sendMediaKey(int code) {
+        android.media.AudioManager am = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (am == null) return;
+        long t = SystemClock.uptimeMillis();
+        am.dispatchMediaKeyEvent(new KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0));
+        am.dispatchMediaKeyEvent(new KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0));
+    }
+
+    private void bindNowPlaying(ContinueRepo.Item it) {
+        boolean had = nowSection.hasFocus();
+        nowItem = it;
+        if (it == null) {
+            nowSection.setVisibility(View.GONE);
+            if (had) {
+                ArrayList<View> fs = new ArrayList<>();
+                if (contRail.getVisibility() == View.VISIBLE) contRow.addFocusables(fs, View.FOCUS_DOWN);
+                if (!fs.isEmpty()) fs.get(0).requestFocus();
+                else hideContinue(true);
+            }
+            return;
+        }
+        nowSection.setVisibility(View.VISIBLE);
+        nowTitle.setText(it.title);
+        nowSub.setText(it.subtitle);
+        nowPlayGlyph.setType(it.playing ? Glyph.PAUSE : Glyph.PLAY, 3);
+        AppRepo.App a = AppRepo.get(it.pkg);
+        if (it.image != null) {
+            Images.load(this, it.image, nowArt, Ui.dp(60), Ui.dp(60));
+        } else {
+            nowArt.setTag(null);
+            Drawable own = a == null ? null : customLogo(a);
+            if (own != null) nowArt.setImageDrawable(own);
+            else if (a != null) AppRepo.visual(this, a, () -> nowArt.setImageDrawable(AppRepo.copy(a.icon)));
+        }
+    }
 
     private View tile(FocusCard card, String label, String token, boolean menu) {
         // O nome fica fora da área do tile (desenhado abaixo dele), assim o card fica centrado na prateleira.
