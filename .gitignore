@@ -1,0 +1,21 @@
+# Saida do build (gerada pelo build.ps1)
+build/
+
+# Dados da sua TV (lista de apps, propriedades do aparelho, configuracoes)
+backups/
+
+# IP da TV salvo pelos scripts
+tv.txt
+
+# Chave de assinatura do APK: guarde uma copia fora do repositorio
+keystore/
+*.jks
+*.keystore
+
+# Arquivos do sistema e de editores
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+*.log

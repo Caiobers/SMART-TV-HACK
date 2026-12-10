@@ -1,0 +1,858 @@
+package com.lumen.launcher;
+
+import android.app.Activity;
+import android.app.ActivityOptions;
+import android.content.BroadcastReceiver;
+import android.content.ComponentCallbacks2;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.TransitionDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.util.DisplayMetrics;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.IntConsumer;
+
+public class MainActivity extends Activity implements SharedPreferences.OnSharedPreferenceChangeListener {
+    static final int MARGIN = 56;
+    private static final int GAP = 26;
+    private static final int CW = 272, CH = 153;   // Continue Assistindo (16:9)
+    private static final int DW = 176, DH = 99;    // Dock (16:9)
+    private static final int AW = 144, AH = 81;    // Gaveta (16:9)
+    private static final int COLS = 5;
+    private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
+    private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
+
+    private static final String[] POPULAR = {
+        "com.netflix.ninja", "com.google.android.youtube.tv", "com.amazon.amazonvideo.livingroom",
+        "com.disney.disneyplus", "com.wbd.stream", "com.hbo.hbomax", "com.globo.globotv",
+        "com.spotify.tv.android", "com.apple.atve.androidtv.appletv",
+    };
+
+    private Prefs prefs;
+    private FrameLayout root, drawer, sheet;
+    private LinearLayout home, drawerList;
+    private TextView contTitle;
+    private Rows.Rail contRail, dockRail;
+    private Rows.FocusRow contRow, dockRow;
+    private TopBar bar;
+    private View focusBeforeDrawer, focusBeforeSheet;
+    private boolean drawerOpen;
+    private long lastContinueLoad;
+    private String contSignature = "";
+    private int wallToken;
+    private Drawable currentWall;
+
+    private final BroadcastReceiver pkgReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            AppRepo.refresh(MainActivity.this, () -> {
+                buildDock(null);
+                if (drawerOpen) populateDrawer(null);
+                loadContinue(true);
+            });
+        }
+    };
+
+    // ------------------------------------------------------------------ ciclo de vida
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        Ui.init(this);
+        prefs = new Prefs(this);
+
+        root = new FrameLayout(this);
+        root.setClipChildren(false);
+        root.setClipToPadding(false);
+        buildHome();
+        bar = new TopBar(this);
+        root.addView(bar, TopBar.params(prefs.barPos()));
+        setContentView(root);
+        applyWallpaper();
+
+        prefs.sp.registerOnSharedPreferenceChangeListener(this);
+        IntentFilter f = new IntentFilter();
+        f.addAction(Intent.ACTION_PACKAGE_ADDED);
+        f.addAction(Intent.ACTION_PACKAGE_REMOVED);
+        f.addAction(Intent.ACTION_PACKAGE_CHANGED);
+        f.addDataScheme("package");
+        Ui.register(this, pkgReceiver, f);
+
+        Context app = getApplicationContext();
+        Bg.run(() -> app.getExternalFilesDir(null)); // cria a pasta usada por scripts\set-wallpaper.ps1
+
+        AppRepo.refresh(this, () -> {
+            ensureDefaults();
+            buildDock(null);
+            loadContinue(true);
+            initialFocus();
+        });
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        bar.start();
+        loadContinue(false);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        bar.stop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        prefs.sp.unregisterOnSharedPreferenceChangeListener(this);
+        try {
+            unregisterReceiver(pkgReceiver);
+        } catch (RuntimeException ignored) {
+            // já removido
+        }
+        super.onDestroy();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        boolean alreadyHome = hasWindowFocus()
+                && (intent.getFlags() & Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT) == 0;
+        closeSheet();
+        if (drawerOpen) closeDrawer();
+        if (alreadyHome) {
+            // Botão Home na tela inicial: volta ao começo das fileiras.
+            contRail.smoothScrollTo(0, 0);
+            dockRail.smoothScrollTo(0, 0);
+            View first = contRail.getVisibility() == View.VISIBLE && contRow.getChildCount() > 0
+                    ? contRow.getChildAt(0) : dockRow.getChildAt(0);
+            if (first != null) first.requestFocus();
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (sheet != null) closeSheet();
+        else if (drawerOpen) closeDrawer();
+        // Na tela inicial o Voltar não faz nada (é o launcher).
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            Images.clear();
+            if (!drawerOpen) AppRepo.trim(dockPackages());
+        }
+    }
+
+    @Override
+    public void onSharedPreferenceChanged(SharedPreferences sp, String key) {
+        if (key == null) return;
+        switch (key) {
+            case Prefs.K_BAR:
+                bar.moveTo(prefs.barPos());
+                break;
+            case Prefs.K_WALL_STAMP:
+                applyWallpaper();
+                break;
+            case Prefs.K_FAV:
+            case Prefs.K_HDMI:
+                buildDock(null);
+                break;
+            case Prefs.K_CONT:
+            case Prefs.K_IPTV:
+                loadContinue(true);
+                break;
+            default:
+                break;
+        }
+    }
+
+    // ------------------------------------------------------------------ tela inicial
+
+    private void buildHome() {
+        home = new LinearLayout(this);
+        home.setOrientation(LinearLayout.VERTICAL);
+        home.setClipChildren(false);
+        home.setClipToPadding(false);
+        home.setPadding(0, Ui.dp(84), 0, Ui.dp(24));
+
+        contTitle = Ui.text(this, "Continue Assistindo", 22, Ui.WHITE, Ui.SEMI);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        tp.setMarginStart(Ui.dp(MARGIN));
+        home.addView(contTitle, tp);
+
+        contRow = new Rows.FocusRow(this, MARGIN);
+        contRail = new Rows.Rail(this);
+        contRail.addView(contRow);
+        home.addView(contRail, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        home.addView(new View(this), new LinearLayout.LayoutParams(MATCH, 0, 1f));
+
+        dockRow = new Rows.FocusRow(this, MARGIN);
+        dockRail = new Rows.Rail(this);
+        dockRail.addView(dockRow);
+        home.addView(dockRail, new LinearLayout.LayoutParams(MATCH, WRAP));
+
+        root.addView(home, new FrameLayout.LayoutParams(MATCH, MATCH));
+    }
+
+    private void initialFocus() {
+        if (root.findFocus() != null) return;
+        if (contRail.getVisibility() == View.VISIBLE && contRow.getChildCount() > 0) contRow.getChildAt(0).requestFocus();
+        else if (dockRow.getChildCount() > 0) dockRow.getChildAt(0).requestFocus();
+    }
+
+    private void ensureDefaults() {
+        if (prefs.initialized()) return;
+        List<String> favs = new ArrayList<>();
+        favs.add(Prefs.PS_TOKEN);
+        for (String p : POPULAR) if (favs.size() < 7 && AppRepo.get(p) != null) favs.add(p);
+        String iptv = ContinueRepo.detectIptv();
+        if (iptv != null && !favs.contains(iptv)) favs.add(iptv);
+        for (AppRepo.App a : AppRepo.all()) {
+            if (favs.size() >= 5) break;
+            if (!favs.contains(a.pkg) && !a.pkg.contains("settings")) favs.add(a.pkg);
+        }
+        prefs.setFavorites(favs);
+    }
+
+    // ------------------------------------------------------------------ Continue Assistindo
+
+    private void loadContinue(boolean force) {
+        if (!prefs.showContinue()) {
+            contTitle.setVisibility(View.GONE);
+            contRail.setVisibility(View.GONE);
+            contRow.removeAllViews();
+            contSignature = "";
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        if (!force && now - lastContinueLoad < 4000) return;
+        lastContinueLoad = now;
+        Context app = getApplicationContext();
+        String iptv = prefs.iptv();
+        Bg.run(() -> {
+            List<ContinueRepo.Item> items = ContinueRepo.load(app, iptv);
+            Bg.ui(() -> bindContinue(items));
+        });
+    }
+
+    private void bindContinue(List<ContinueRepo.Item> items) {
+        if (isDestroyed() || !prefs.showContinue()) return;
+        StringBuilder sig = new StringBuilder();
+        for (ContinueRepo.Item it : items) sig.append(it.key()).append('\n');
+        boolean empty = items.isEmpty();
+        contTitle.setVisibility(empty ? View.GONE : View.VISIBLE);
+        contRail.setVisibility(empty ? View.GONE : View.VISIBLE);
+        if (sig.toString().equals(contSignature)) return; // nada mudou: evita piscar
+        contSignature = sig.toString();
+
+        View focused = contRow.getFocusedChild();
+        String focusKey = focused == null ? null : (String) focused.getTag();
+        boolean had = contRow.hasFocus();
+        contRow.removeAllViews();
+        View target = null;
+        for (ContinueRepo.Item it : items) {
+            View v = continueCard(it);
+            contRow.addView(v);
+            if (it.key().equals(focusKey)) target = v;
+        }
+        if (had) {
+            if (target == null && contRow.getChildCount() > 0) target = contRow.getChildAt(0);
+            if (target != null) target.requestFocus();
+            else if (dockRow.getChildCount() > 0) dockRow.getChildAt(0).requestFocus();
+        }
+        initialFocus();
+    }
+
+    private View continueCard(ContinueRepo.Item it) {
+        FocusCard card = new FocusCard(this, 18);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(CW), Ui.dp(CH));
+        lp.setMarginEnd(Ui.dp(GAP));
+        card.setLayoutParams(lp);
+        card.setTag(it.key());
+        AppRepo.App app = AppRepo.get(it.pkg);
+
+        if (it.kind == ContinueRepo.IPTV) {
+            View g = new View(this);
+            g.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF22304F, 0xFF0C1020}));
+            card.addView(g, new FrameLayout.LayoutParams(MATCH, MATCH));
+            ImageView logo = new ImageView(this);
+            logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            FrameLayout.LayoutParams ll = new FrameLayout.LayoutParams(Ui.dp(132), Ui.dp(74), Gravity.CENTER);
+            ll.bottomMargin = Ui.dp(24);
+            card.addView(logo, ll);
+            if (app != null) AppRepo.visual(this, app, () ->
+                    logo.setImageDrawable(AppRepo.copy(app.banner != null ? app.banner : app.icon)));
+            TextView badge = Ui.text(this, "IPTV", 11, Ui.WHITE, Ui.BOLD);
+            badge.setLetterSpacing(0.08f);
+            badge.setBackground(Ui.round(0x33FFFFFF, 8));
+            badge.setPadding(Ui.dp(8), Ui.dp(4), Ui.dp(8), Ui.dp(4));
+            FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP | Gravity.START);
+            bp.setMargins(Ui.dp(12), Ui.dp(12), 0, 0);
+            card.addView(badge, bp);
+        } else {
+            ImageView img = new ImageView(this);
+            img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            card.addView(img, new FrameLayout.LayoutParams(MATCH, MATCH));
+            if (it.image != null) {
+                Images.load(this, it.image, img, Ui.dp(CW), Ui.dp(CH));
+            } else if (app != null) {
+                AppRepo.visual(this, app, () -> setAppArt(img, app, CH));
+            }
+        }
+
+        View shade = new View(this);
+        shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x00000000, 0x99000000, 0xE6000000}));
+        card.addView(shade, new FrameLayout.LayoutParams(MATCH, Ui.dp(CH * 0.62f), Gravity.BOTTOM));
+
+        boolean prog = it.dur > 0 && it.pos > 0;
+        LinearLayout txt = new LinearLayout(this);
+        txt.setOrientation(LinearLayout.VERTICAL);
+        txt.addView(Ui.text(this, it.title, 16, Ui.WHITE, Ui.SEMI));
+        if (it.subtitle != null && !it.subtitle.isEmpty()) {
+            TextView s = Ui.text(this, it.subtitle, 12.5f, Ui.TEXT2, Ui.REG);
+            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(WRAP, WRAP);
+            sp.topMargin = Ui.dp(3);
+            txt.addView(s, sp);
+        }
+        FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM);
+        tl.setMargins(Ui.dp(14), 0, Ui.dp(14), Ui.dp(prog ? 22 : 13));
+        card.addView(txt, tl);
+
+        if (prog) {
+            Rows.ProgressLine pl = new Rows.ProgressLine(this, it.pos / (float) it.dur);
+            FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(MATCH, Ui.dp(3), Gravity.BOTTOM);
+            pp.setMargins(Ui.dp(14), 0, Ui.dp(14), Ui.dp(11));
+            card.addView(pl, pp);
+        }
+
+        card.setOnClickListener(v -> openItem(it, v));
+        if (app != null) {
+            card.setOnLongClickListener(v -> {
+                showSheet(app.label, new String[]{"Abrir " + app.label, "Informações do app"}, i -> {
+                    if (i == 0) launch(app, null);
+                    else appInfo(app.pkg);
+                });
+                return true;
+            });
+        }
+        return card;
+    }
+
+    private void setAppArt(ImageView img, AppRepo.App app, int heightDp) {
+        if (app.banner != null) {
+            img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            img.setPadding(0, 0, 0, 0);
+            img.setImageDrawable(AppRepo.copy(app.banner));
+        } else {
+            img.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            int pad = Ui.dp(heightDp * 0.22f);
+            img.setPadding(pad, pad, pad, pad);
+            img.setImageDrawable(AppRepo.copy(app.icon));
+        }
+    }
+
+    private void openItem(ContinueRepo.Item it, View v) {
+        if (it.intentUri != null) {
+            try {
+                Intent i = Intent.parseUri(it.intentUri, Intent.URI_INTENT_SCHEME);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i, scaleUp(v));
+                return;
+            } catch (Exception ignored) {
+                // cai para abrir o app
+            }
+        }
+        AppRepo.App a = AppRepo.get(it.pkg);
+        if (a != null) launch(a, v);
+        else toast("App não encontrado");
+    }
+
+    // ------------------------------------------------------------------ Dock
+
+    private void buildDock(String focusToken) {
+        View focusedChild = dockRow.getFocusedChild();
+        if (focusToken == null && focusedChild != null) focusToken = (String) focusedChild.getTag();
+        boolean had = dockRow.hasFocus();
+        dockRow.removeAllViews();
+        for (String tok : prefs.favorites()) {
+            if (Prefs.PS_TOKEN.equals(tok)) {
+                String in = prefs.hdmiInput();
+                String lab = in == null ? "PlayStation" : "PlayStation · " + TvInputs.label(this, in);
+                dockRow.addView(tile(psCard(in), lab, tok, true));
+            } else {
+                AppRepo.App a = AppRepo.get(tok);
+                if (a != null) dockRow.addView(tile(appCard(a, DW, DH), a.label, tok, true));
+            }
+        }
+        dockRow.addView(divider());
+        dockRow.addView(tile(glyphCard(Glyph.GRID, v -> openDrawer()), "Todos os apps", "@drawer", false));
+        dockRow.addView(tile(glyphCard(Glyph.GEAR, v -> openSettings(null)), "Ajustes", "@settings", false));
+
+        if (had || focusToken != null && root.findFocus() == null) {
+            View target = null;
+            for (int i = 0; i < dockRow.getChildCount(); i++) {
+                View c = dockRow.getChildAt(i);
+                if (focusToken != null && focusToken.equals(c.getTag())) target = c;
+            }
+            if (target == null && dockRow.getChildCount() > 0) target = dockRow.getChildAt(0);
+            if (target != null) target.requestFocus();
+        }
+    }
+
+    private final View.OnKeyListener dockKeys = (v, code, e) -> {
+        if (code == KeyEvent.KEYCODE_DPAD_DOWN && e.getAction() == KeyEvent.ACTION_DOWN) {
+            openDrawer();
+            return true;
+        }
+        return false;
+    };
+
+    private View tile(FocusCard card, String label, String token, boolean menu) {
+        LinearLayout w = new LinearLayout(this);
+        w.setOrientation(LinearLayout.VERTICAL);
+        w.setGravity(Gravity.CENTER_HORIZONTAL);
+        w.setClipChildren(false);
+        w.setTag(token);
+        w.addView(card);
+        TextView t = Ui.text(this, label, 14, Ui.WHITE, Ui.MED);
+        t.setGravity(Gravity.CENTER);
+        t.setAlpha(0f);
+        t.setTranslationY(-Ui.dp(4));
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(card.getLayoutParams().width + Ui.dp(24), WRAP);
+        tp.topMargin = Ui.dp(14);
+        w.addView(t, tp);
+        card.setOnFocusChangeListener((v, f) -> t.animate().alpha(f ? 1f : 0f).translationY(f ? 0f : -Ui.dp(4))
+                .setDuration(Ui.DUR).setInterpolator(Ui.OUT).start());
+        card.setOnKeyListener(dockKeys);
+        if (menu) {
+            card.setOnLongClickListener(v -> {
+                dockMenu(token);
+                return true;
+            });
+        }
+        LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        wp.setMarginEnd(Ui.dp(GAP - 12));
+        w.setLayoutParams(wp);
+        return w;
+    }
+
+    private FocusCard appCard(AppRepo.App a, int w, int h) {
+        FocusCard card = new FocusCard(this, h >= 90 ? 18 : 16);
+        card.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(w), Ui.dp(h)));
+        ImageView img = new ImageView(this);
+        card.addView(img, new FrameLayout.LayoutParams(MATCH, MATCH));
+        AppRepo.visual(this, a, () -> setAppArt(img, a, h));
+        card.setOnClickListener(v -> launch(a, v));
+        return card;
+    }
+
+    private FocusCard glyphCard(int glyph, View.OnClickListener click) {
+        FocusCard card = new FocusCard(this, 18);
+        card.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(DH), Ui.dp(DH)));
+        ImageView iv = new ImageView(this);
+        iv.setImageDrawable(new Glyph(glyph, Ui.WHITE));
+        card.addView(iv, new FrameLayout.LayoutParams(Ui.dp(32), Ui.dp(32), Gravity.CENTER));
+        card.setOnClickListener(click);
+        return card;
+    }
+
+    private FocusCard psCard(String inputId) {
+        FocusCard card = new FocusCard(this, 18);
+        card.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(DW), Ui.dp(DH)));
+        View g = new View(this);
+        g.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF1C2444, 0xFF0A0D18}));
+        card.addView(g, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER);
+        ImageView logo = new ImageView(this);
+        logo.setImageDrawable(new Glyph(Glyph.CONTROLLER, Ui.WHITE));
+        col.addView(logo, new LinearLayout.LayoutParams(Ui.dp(34), Ui.dp(34)));
+        TextView name = Ui.text(this, "PlayStation", 14, Ui.WHITE, Ui.SEMI);
+        name.setLetterSpacing(0.02f);
+        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(WRAP, WRAP);
+        np.topMargin = Ui.dp(6);
+        col.addView(name, np);
+        TextView sub = Ui.text(this, inputId == null ? "Escolher entrada" : TvInputs.label(this, inputId), 11, Ui.TEXT3, Ui.REG);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        sp.topMargin = Ui.dp(2);
+        col.addView(sub, sp);
+        card.addView(col, new FrameLayout.LayoutParams(MATCH, MATCH));
+
+        card.setOnClickListener(v -> openPlayStation());
+        return card;
+    }
+
+    private View divider() {
+        View d = new View(this);
+        d.setBackgroundColor(0x33FFFFFF);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.max(1, Ui.dp(1)), Ui.dp(52));
+        lp.topMargin = Ui.dp((DH - 52) / 2f);
+        lp.setMarginEnd(Ui.dp(GAP));
+        lp.setMarginStart(Ui.dp(12));
+        d.setLayoutParams(lp);
+        return d;
+    }
+
+    private void dockMenu(String token) {
+        boolean ps = Prefs.PS_TOKEN.equals(token);
+        AppRepo.App app = ps ? null : AppRepo.get(token);
+        String title = ps ? "PlayStation" : app == null ? token : app.label;
+        String[] opts = {"Mover para a esquerda", "Mover para a direita", "Remover do Dock",
+                ps ? "Escolher entrada HDMI" : "Informações do app"};
+        showSheet(title, opts, i -> {
+            List<String> favs = prefs.favorites();
+            int idx = favs.indexOf(token);
+            if (i == 0 && idx > 0) {
+                favs.remove(idx);
+                favs.add(idx - 1, token);
+                prefs.setFavorites(favs);
+            } else if (i == 1 && idx >= 0 && idx < favs.size() - 1) {
+                favs.remove(idx);
+                favs.add(idx + 1, token);
+                prefs.setFavorites(favs);
+            } else if (i == 2) {
+                favs.remove(token);
+                prefs.setFavorites(favs);
+            } else if (i == 3) {
+                if (ps) openSettings("hdmi");
+                else appInfo(token);
+            }
+        });
+    }
+
+    private Set<String> dockPackages() {
+        Set<String> s = new HashSet<>(prefs.favorites());
+        String iptv = prefs.iptv();
+        if (iptv != null) s.add(iptv);
+        return s;
+    }
+
+    // ------------------------------------------------------------------ ações
+
+    private void launch(AppRepo.App a, View v) {
+        try {
+            startActivity(AppRepo.intent(a), scaleUp(v));
+        } catch (RuntimeException e) {
+            toast("Não foi possível abrir " + a.label);
+        }
+    }
+
+    private Bundle scaleUp(View v) {
+        if (v == null || v.getWidth() == 0) return null;
+        return ActivityOptions.makeScaleUpAnimation(v, 0, 0, v.getWidth(), v.getHeight()).toBundle();
+    }
+
+    private void openPlayStation() {
+        String id = prefs.hdmiInput();
+        if (id == null) {
+            toast("Escolha a entrada HDMI do PlayStation");
+            openSettings("hdmi");
+            return;
+        }
+        if (!TvInputs.open(this, id)) toast("A TV não aceitou a troca direta de entrada");
+    }
+
+    private void openSettings(String page) {
+        Intent i = new Intent(this, SettingsActivity.class);
+        if (page != null) i.putExtra(SettingsActivity.EXTRA_PAGE, page);
+        startActivity(i);
+        overridePendingTransition(0, 0);
+    }
+
+    private void appInfo(String pkg) {
+        try {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", pkg, null))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (RuntimeException e) {
+            toast("Tela de informações indisponível nesta TV");
+        }
+    }
+
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+
+    // ------------------------------------------------------------------ gaveta de apps
+
+    private void openDrawer() {
+        if (drawerOpen || sheet != null) return;
+        drawerOpen = true;
+        focusBeforeDrawer = root.findFocus();
+        if (drawer == null) buildDrawerShell();
+        populateDrawer(null);
+        drawer.setVisibility(View.VISIBLE);
+        drawer.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        drawer.setAlpha(0f);
+        drawer.setTranslationY(Ui.dp(56));
+        drawer.animate().alpha(1f).translationY(0f).setDuration(280).setInterpolator(Ui.OUT).start();
+        home.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f).setDuration(240).setInterpolator(Ui.OUT).start();
+        focusFirstIn(drawerList);
+        home.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+    }
+
+    private void closeDrawer() {
+        if (!drawerOpen) return;
+        drawerOpen = false;
+        home.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        if (focusBeforeDrawer != null && focusBeforeDrawer.isAttachedToWindow()) focusBeforeDrawer.requestFocus();
+        else if (dockRow.getChildCount() > 0) dockRow.getChildAt(0).requestFocus();
+        drawer.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        home.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(Ui.OUT).start();
+        drawer.animate().alpha(0f).translationY(Ui.dp(56)).setDuration(220).setInterpolator(Ui.OUT).withEndAction(() -> {
+            if (drawerOpen) return;
+            drawer.setVisibility(View.GONE);
+            drawerList.removeAllViews(); // libera as views (e bitmaps) da gaveta
+            AppRepo.trim(dockPackages());
+        }).start();
+    }
+
+    private void buildDrawerShell() {
+        drawer = new FrameLayout(this);
+        drawer.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xD905060A, 0xF205060A}));
+        Rows.VScroll sc = new Rows.VScroll(this);
+        drawer.addView(sc, new FrameLayout.LayoutParams(MATCH, MATCH));
+        drawerList = new LinearLayout(this);
+        drawerList.setOrientation(LinearLayout.VERTICAL);
+        drawerList.setClipChildren(false);
+        drawerList.setClipToPadding(false);
+        drawerList.setPadding(Ui.dp(MARGIN), Ui.dp(84), Ui.dp(MARGIN), Ui.dp(48));
+        sc.addView(drawerList, new FrameLayout.LayoutParams(MATCH, WRAP));
+        drawer.setVisibility(View.GONE);
+        root.addView(drawer, root.indexOfChild(bar), new FrameLayout.LayoutParams(MATCH, MATCH));
+    }
+
+    private void populateDrawer(String focusPkg) {
+        drawerList.removeAllViews();
+        drawerList.addView(Ui.text(this, "Apps", 30, Ui.WHITE, Ui.BOLD));
+        Set<String> hidden = prefs.hidden();
+        List<AppRepo.App> list = new ArrayList<>();
+        for (AppRepo.App a : AppRepo.all()) if (!hidden.contains(a.pkg)) list.add(a);
+
+        LinearLayout row = null;
+        View toFocus = null;
+        for (int i = 0; i < list.size(); i++) {
+            if (i % COLS == 0) {
+                row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setClipChildren(false);
+                row.setClipToPadding(false);
+                row.setPadding(0, Ui.dp(20), 0, Ui.dp(4));
+                drawerList.addView(row);
+            }
+            AppRepo.App a = list.get(i);
+            View t = drawerTile(a, i < COLS);
+            row.addView(t);
+            if (a.pkg.equals(focusPkg)) toFocus = t;
+        }
+        String foot = list.isEmpty() ? "Nenhum app encontrado." : hidden.isEmpty() ? null
+                : hidden.size() + (hidden.size() == 1 ? " app oculto" : " apps ocultos") + " · reexiba em Ajustes › Apps ocultos";
+        if (foot != null) {
+            TextView f = Ui.text(this, foot, 13, Ui.TEXT3, Ui.REG);
+            LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(WRAP, WRAP);
+            fp.topMargin = Ui.dp(28);
+            drawerList.addView(f, fp);
+        }
+        if (toFocus != null) toFocus.requestFocus();
+        else if (drawerOpen && drawerList.findFocus() == null) focusFirstIn(drawerList);
+    }
+
+    private View drawerTile(AppRepo.App a, boolean firstRow) {
+        FocusCard card = appCard(a, AW, AH);
+        LinearLayout w = new LinearLayout(this);
+        w.setOrientation(LinearLayout.VERTICAL);
+        w.setGravity(Gravity.CENTER_HORIZONTAL);
+        w.setClipChildren(false);
+        w.addView(card);
+        TextView label = Ui.text(this, a.label, 13, Ui.TEXT2, Ui.MED);
+        label.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(AW), WRAP);
+        lp.topMargin = Ui.dp(12);
+        w.addView(label, lp);
+        card.setOnFocusChangeListener((v, f) -> {
+            label.setTextColor(f ? Ui.WHITE : Ui.TEXT2);
+            label.animate().translationY(f ? Ui.dp(3) : 0f).setDuration(Ui.DUR).setInterpolator(Ui.OUT).start();
+        });
+        card.setOnLongClickListener(v -> {
+            drawerMenu(a);
+            return true;
+        });
+        if (firstRow) {
+            card.setOnKeyListener((v, code, e) -> {
+                if (code == KeyEvent.KEYCODE_DPAD_UP && e.getAction() == KeyEvent.ACTION_DOWN) {
+                    closeDrawer();
+                    return true;
+                }
+                return false;
+            });
+        }
+        LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        wp.setMarginEnd(Ui.dp(24));
+        w.setLayoutParams(wp);
+        return w;
+    }
+
+    private void drawerMenu(AppRepo.App a) {
+        boolean inDock = prefs.favorites().contains(a.pkg);
+        String[] opts = {inDock ? "Remover do Dock" : "Adicionar ao Dock", "Ocultar da gaveta", "Informações do app"};
+        showSheet(a.label, opts, i -> {
+            if (i == 0) {
+                List<String> favs = prefs.favorites();
+                if (inDock) favs.remove(a.pkg);
+                else favs.add(a.pkg);
+                prefs.setFavorites(favs);
+                toast(inDock ? "Removido do Dock" : "Adicionado ao Dock");
+            } else if (i == 1) {
+                Set<String> hidden = prefs.hidden();
+                hidden.add(a.pkg);
+                prefs.setHidden(hidden);
+                String neighbor = null;
+                List<AppRepo.App> all = AppRepo.all();
+                int idx = all.indexOf(a);
+                for (int k = idx + 1; k < all.size() && neighbor == null; k++) if (!hidden.contains(all.get(k).pkg)) neighbor = all.get(k).pkg;
+                for (int k = idx - 1; k >= 0 && neighbor == null; k--) if (!hidden.contains(all.get(k).pkg)) neighbor = all.get(k).pkg;
+                populateDrawer(neighbor);
+            } else {
+                appInfo(a.pkg);
+            }
+        });
+    }
+
+    private static void focusFirstIn(ViewGroup g) {
+        ArrayList<View> fs = g.getFocusables(View.FOCUS_DOWN);
+        if (!fs.isEmpty()) fs.get(0).requestFocus();
+    }
+
+    // ------------------------------------------------------------------ menu de ações (sheet)
+
+    private void showSheet(String title, String[] opts, IntConsumer cb) {
+        if (sheet != null) return;
+        focusBeforeSheet = root.findFocus();
+        FrameLayout s = new FrameLayout(this);
+        s.setBackgroundColor(0x99000000);
+        s.setClickable(true);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setClipChildren(false);
+        panel.setBackground(Ui.glass(0xF01C1C1F, 0x26FFFFFF, 26));
+        panel.setPadding(Ui.dp(16), Ui.dp(18), Ui.dp(16), Ui.dp(16));
+        panel.setElevation(Ui.dp(24));
+        TextView t = Ui.text(this, title, 15, Ui.TEXT3, Ui.SEMI);
+        t.setPadding(Ui.dp(20), 0, Ui.dp(20), Ui.dp(10));
+        panel.addView(t);
+        View first = null;
+        for (int i = 0; i < opts.length; i++) {
+            MenuRow r = new MenuRow(this, opts[i]);
+            final int idx = i;
+            r.setOnClickListener(v -> {
+                closeSheet();
+                cb.accept(idx);
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(MATCH, WRAP);
+            lp.topMargin = Ui.dp(4);
+            panel.addView(r, lp);
+            if (first == null) first = r;
+        }
+        s.addView(panel, new FrameLayout.LayoutParams(Ui.dp(460), WRAP, Gravity.CENTER));
+        sheet = s;
+        root.addView(s, new FrameLayout.LayoutParams(MATCH, MATCH));
+        if (first != null) first.requestFocus();
+        home.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        if (drawer != null) drawer.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        s.setAlpha(0f);
+        s.animate().alpha(1f).setDuration(200).setInterpolator(Ui.OUT).start();
+        panel.setScaleX(0.94f);
+        panel.setScaleY(0.94f);
+        panel.animate().scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(Ui.SPRING).start();
+    }
+
+    private void closeSheet() {
+        if (sheet == null) return;
+        FrameLayout s = sheet;
+        sheet = null;
+        if (drawerOpen) drawer.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        else home.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        if (focusBeforeSheet != null && focusBeforeSheet.isAttachedToWindow()) focusBeforeSheet.requestFocus();
+        s.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        s.animate().alpha(0f).setDuration(160).setInterpolator(Ui.OUT).withEndAction(() -> root.removeView(s)).start();
+    }
+
+    // ------------------------------------------------------------------ papel de parede
+
+    static File adbWallpaper(Context c) {
+        File dir = c.getExternalFilesDir(null);
+        if (dir == null) return null;
+        for (String n : new String[]{"wallpaper.jpg", "wallpaper.png", "wallpaper.webp"}) {
+            File f = new File(dir, n);
+            if (f.isFile()) return f;
+        }
+        return null;
+    }
+
+    static File customWallpaper(Context c) { return new File(c.getFilesDir(), "custom_wallpaper"); }
+
+    private void applyWallpaper() {
+        int w = prefs.wallpaper();
+        int token = ++wallToken;
+        if (w < WallpaperDrawable.COUNT) {
+            setWall(new WallpaperDrawable(w, null));
+            return;
+        }
+        DisplayMetrics dm = new DisplayMetrics();
+        getWindowManager().getDefaultDisplay().getRealMetrics(dm);
+        int sw = Math.max(dm.widthPixels, dm.heightPixels), sh = Math.min(dm.widthPixels, dm.heightPixels);
+        Context app = getApplicationContext();
+        Bg.run(() -> {
+            File f = w == Prefs.WALL_ADB ? adbWallpaper(app) : customWallpaper(app);
+            Bitmap b = f != null && f.isFile() ? Images.decodeCover(app, Uri.fromFile(f), sw, sh) : null;
+            Bg.ui(() -> {
+                if (token != wallToken || isDestroyed()) return;
+                if (b == null) toast("Não foi possível abrir a imagem; usando o papel de parede padrão");
+                setWall(b == null ? new WallpaperDrawable(0, null) : new WallpaperDrawable(0, b));
+            });
+        });
+    }
+
+    private void setWall(Drawable next) {
+        if (currentWall == null) {
+            getWindow().setBackgroundDrawable(next);
+        } else {
+            TransitionDrawable t = new TransitionDrawable(new Drawable[]{currentWall, next});
+            t.setCrossFadeEnabled(true);
+            getWindow().setBackgroundDrawable(t);
+            t.startTransition(420);
+            int token = wallToken;
+            Bg.UI.postDelayed(() -> {
+                if (token == wallToken && !isDestroyed()) getWindow().setBackgroundDrawable(next);
+            }, 480);
+        }
+        currentWall = next;
+    }
+}

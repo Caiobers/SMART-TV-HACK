@@ -1,0 +1,50 @@
+# RESTAURACAO: reativa todo pacote que estava ativo em QUALQUER backup (ou que foi congelado por
+# scripts\03-freeze.ps1) e esta desativado agora; devolve o botao Home ao launcher original.
+# Uso: .\restore.ps1                      (usa o IP salvo em tv.txt)
+#      .\restore.ps1 -RemoveLauncher      (tambem desinstala o Lumen)
+param([string]$Tv, [switch]$RemoveLauncher)
+. "$PSScriptRoot\scripts\common.ps1"
+Connect-Tv $Tv
+
+$dirs = @(Get-BackupDirs)
+if ($dirs.Count -eq 0) { throw 'Nenhum backup encontrado em .\backups' }
+
+$wasEnabled = New-Object 'System.Collections.Generic.HashSet[string]'
+foreach ($d in $dirs) {
+    foreach ($f in @('packages-enabled.txt', 'frozen.txt')) {
+        $p = Join-Path $d.FullName $f
+        if (Test-Path $p) {
+            Get-Content $p | ForEach-Object { ($_ -replace '^package:', '').Trim() } | Where-Object { $_ } |
+                ForEach-Object { [void]$wasEnabled.Add($_) }
+        }
+    }
+}
+
+$disabledNow = @(Get-TvPackages '-d')
+$toEnable = @($disabledNow | Where-Object { $wasEnabled.Contains($_) })
+if ($toEnable.Count -eq 0) {
+    Write-Host 'Nenhum pacote para reativar.'
+} else {
+    foreach ($p in $toEnable) {
+        Write-Host "Reativando $p"
+        Invoke-Tv pm enable --user 0 $p | Out-Host
+    }
+}
+
+# Launcher original = o registrado no backup mais antigo
+$origHome = ''
+$hf = Join-Path $dirs[0].FullName 'home-activity.txt'
+if (Test-Path $hf) { $origHome = (Get-Content $hf -Raw).Trim() }
+if ($origHome -match '/' -and $origHome -notmatch [regex]::Escape($Pkg)) {
+    Write-Host "Devolvendo o Home para $origHome"
+    Invoke-Tv cmd package set-home-activity --user 0 $origHome | Out-Host
+}
+
+if ($RemoveLauncher) {
+    Write-Host 'Desinstalando o Lumen...'
+    & $Adb -s $Serial uninstall $Pkg | Out-Host
+}
+
+Invoke-Tv am start -a android.intent.action.MAIN -c android.intent.category.HOME | Out-Null
+Write-Host ''
+Write-Host 'Restauracao concluida. Se algo ainda parecer estranho, reinicie a TV: adb reboot' -ForegroundColor Green
