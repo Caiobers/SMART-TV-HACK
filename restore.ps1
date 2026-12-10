@@ -31,10 +31,14 @@ if ($toEnable.Count -eq 0) {
     }
 }
 
-# Launcher original = o registrado no backup mais antigo
+# Launcher original = o registrado no backup mais antigo que tenha um Home valido
 $origHome = ''
-$hf = Join-Path $dirs[0].FullName 'home-activity.txt'
-if (Test-Path $hf) { $origHome = (Get-Content $hf -Raw).Trim() }
+foreach ($d in $dirs) {
+    $hf = Join-Path $d.FullName 'home-activity.txt'
+    if (-not (Test-Path $hf)) { continue }
+    $h = (Get-Content $hf -Raw).Trim()
+    if ($h -match '/' -and $h -notmatch [regex]::Escape($Pkg)) { $origHome = $h; break }
+}
 if ($origHome -match '/' -and $origHome -notmatch [regex]::Escape($Pkg)) {
     Write-Host "Devolvendo o Home para $origHome"
     Invoke-Tv cmd package set-home-activity --user 0 $origHome | Out-Host
