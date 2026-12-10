@@ -40,7 +40,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
     private static final int CW = 224, CH = 126;   // Continue Assistindo (16:9)
     private static final int DW = 184, DH = 110;   // Prateleira de apps (5:3, como no tvOS)
     private static final int SHELF_IN = 20;        // recuo interno da prateleira
-    private static final int AW = 144, AH = 81;    // Gaveta (16:9)
+    private static final int AW = 150, AH = 90;    // Gaveta (5:3, mesma proporção da prateleira)
     private static final int COLS = 5;
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
     private static final int WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -431,6 +431,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
             Drawable own = app == null ? null : customLogo(app);
             if (own != null) {
                 // Arte própria do IPTV ocupa o card inteiro.
+                logo.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 logo.setImageDrawable(own);
                 logo.setLayoutParams(new FrameLayout.LayoutParams(MATCH, MATCH));
             } else if (app != null) {
@@ -633,7 +634,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         card.addView(img, new FrameLayout.LayoutParams(MATCH, MATCH));
         Drawable own = customLogo(a);
         if (own != null) {
-            img.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            img.setScaleType(ImageView.ScaleType.CENTER_CROP); // cobre o card inteiro, sem faixas laterais
             img.setImageDrawable(own);
         } else {
             AppRepo.visual(this, a, () -> setAppArt(img, a, h));
@@ -667,6 +668,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         Drawable official = customLogo("playstation");
         if (official != null) {
             // Logo fornecido pelo usuário em launcher/assets/logos/ (não vem no repositório).
+            logo.setScaleType(ImageView.ScaleType.CENTER_CROP);
             logo.setImageDrawable(official);
             col.addView(logo, new LinearLayout.LayoutParams(MATCH, MATCH));
         } else {
