@@ -13,7 +13,7 @@ import android.view.View;
 import android.view.animation.LinearInterpolator;
 
 /**
- * Fundo "Aurora / Mesh Gradient" animado, escuro e leve.
+ * Fundo "Aurora / Mesh Gradient" animado, com cores vivas sobre base escura, e leve.
  *
  * - Cada mancha é um RadialGradient criado UMA vez (em onSizeChanged); por quadro só muda a matriz local
  *   do shader e o círculo desenhado. Nada de blur, bitmap ou alocação por quadro: tudo na GPU.
@@ -32,9 +32,10 @@ final class AuroraView extends View {
         {0.78f, 0.70f, 0.66f, 0.09f, 0.10f, 1, 2, 1, 0.33f},
         {0.62f, 0.18f, 0.48f, 0.12f, 0.06f, 2, 1, 1, 0.58f},
         {0.30f, 0.86f, 0.55f, 0.08f, 0.07f, 1, 1, 2, 0.81f},
+        {0.92f, 0.22f, 0.44f, 0.07f, 0.09f, 2, 1, 1, 0.12f},
     };
-    /** Azul-meia-noite, índigo/roxo escuro, azul-petróleo e um 2º azul mais fundo. */
-    private static final int[] COLORS = {0xFF0F2547, 0xFF1E1338, 0xFF0B2E36, 0xFF0C1C3A};
+    /** Aurora viva: verde-esmeralda, violeta, ciano, azul-royal e magenta. */
+    private static final int[] COLORS = {0xFF10B981, 0xFF7C3AED, 0xFF06A6D4, 0xFF2547D0, 0xFFD0307E};
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
     private final Matrix m = new Matrix();
@@ -62,13 +63,13 @@ final class AuroraView extends View {
             int col = COLORS[i], rgb = col & 0x00FFFFFF;
             // Centro em (0,0): a posição entra pela matriz local a cada quadro.
             shaders[i] = new RadialGradient(0, 0, radius[i],
-                    new int[]{col, 0x8C000000 | rgb, 0x33000000 | rgb, rgb},
+                    new int[]{0xE6000000 | rgb, 0xA6000000 | rgb, 0x40000000 | rgb, rgb},
                     new float[]{0f, 0.35f, 0.7f, 1f}, Shader.TileMode.CLAMP);
         }
         // Scrim para legibilidade: vinheta nas bordas + escurecimento suave embaixo (onde fica a prateleira).
         vignette = new RadialGradient(w / 2f, h * 0.42f, (float) Math.hypot(w, h) * 0.62f,
-                new int[]{0x00000000, 0x00000000, 0x8C000000}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
-        bottom = new LinearGradient(0, h * 0.45f, 0, h, 0x00000000, 0x80000000, Shader.TileMode.CLAMP);
+                new int[]{0x00000000, 0x00000000, 0x66000000}, new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
+        bottom = new LinearGradient(0, h * 0.5f, 0, h, 0x00000000, 0x80000000, Shader.TileMode.CLAMP);
     }
 
     @Override
@@ -95,7 +96,7 @@ final class AuroraView extends View {
         paint.setShader(bottom);
         c.drawRect(0, 0, w, h, paint);
         paint.setShader(null);
-        c.drawColor(0x26000000); // scrim geral sutil
+        c.drawColor(0x14000000); // scrim geral bem leve (cores vivas, textos ainda legíveis)
     }
 
     void start() {
