@@ -15,7 +15,8 @@ Resultado esperado: APK bem abaixo de 2 MB, poucos MB de RAM, nenhum serviço em
 | Continue Assistindo | Watch Next (`content://android.media.tv/watch_next_program`) com miniatura 16:9 e barra de progresso → se vazio, apps recentes (UsageStats) → sempre um card **Retomar IPTV** quando o IPTV não publica no Watch Next. |
 | Dock | Favoritos + card **PlayStation** (troca direta de HDMI pelo `TvInputManager`) + atalhos para a Gaveta e os Ajustes. Segure OK para mover/remover. |
 | Gaveta | Grade alfabética (pt-BR), abre com **↓** no Dock ou pelo botão; **↑** na 1ª linha ou **Voltar** fecha. Ocultar apps sem desinstalar. |
-| Papel de parede | 5 fundos abstratos gerados por código (0 KB no APK) + imagem da TV (seletor nativo) ou enviada por ADB. Vinheta e escurecimento automáticos. |
+| Papel de parede | **Aurora animada** (padrão: manchas radiais em GPU, ciclo de 30 s, pausa fora da tela inicial) + 5 fundos abstratos gerados por código (0 KB no APK) + imagem da TV (seletor nativo) ou enviada por ADB. Vinheta e escurecimento automáticos. |
+| Proteção de tela | **Aerial**: após 3 min sem usar o controle na tela inicial, vídeos aéreos da Apple em tela cheia, sem som (MediaPlayer nativo, 1080p SDR por padrão, 4K SDR opcional; nunca HDR/Dolby Vision). Lista do feed aberto AerialViews em cache, com 10 vídeos embutidos de reserva. Local no canto inferior esquerdo, hora/data no superior direito; qualquer botão volta. |
 | Ajustes | Painel lateral translúcido: personalização do launcher + atalhos nativos (Rede e Wi-Fi, Bluetooth e Controles, Imagem e Som, Aplicativos, Configurações completas). |
 
 ## Passo a passo (fluxo obrigatório de segurança)
@@ -81,6 +82,7 @@ scripts\setup-toolchain.ps1  JDK 17 + Android SDK mínimos
 scripts\01-backup.ps1      PASSO 1
 scripts\02-install.ps1     PASSO 2
 scripts\03-freeze.ps1      PASSO 3 (opcional)
+scripts\04-turbo.ps1       PASSO 4 (opcional): congela fundo/telemetria e acelera animações (-SoVer só mostra)
 scripts\set-wallpaper.ps1  envia uma imagem do PC como papel de parede
 launcher\                  código-fonte (manifesto, recursos, Java)
 keystore\lumen.jks         criada no 1º build — guarde: atualizações precisam da mesma chave

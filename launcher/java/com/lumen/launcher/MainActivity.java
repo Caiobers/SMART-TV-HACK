@@ -56,6 +56,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
     };
 
     private Prefs prefs;
+    private AuroraView aurora;
     private FrameLayout root, drawer, sheet;
     private LinearLayout home, drawerList;
     private TextView contTitle;
@@ -72,6 +73,12 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
     private TopBar bar;
     private View focusBeforeDrawer, focusBeforeSheet;
     private boolean drawerOpen;
+    /** Proteção de tela (Aerial): só existe enquanto está visível. */
+    private AerialScreensaver saver;
+    private boolean resumed;
+    private int swallowUpKey = -1;
+    static final long IDLE_MS = 180000;
+    private final Runnable idle = this::startSaver;
     private long lastContinueLoad;
     private String contSignature = "";
     private int wallToken;
@@ -99,6 +106,9 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         root = new FrameLayout(this);
         root.setClipChildren(false);
         root.setClipToPadding(false);
+        aurora = new AuroraView(this);
+        aurora.setVisibility(View.GONE);
+        root.addView(aurora, new FrameLayout.LayoutParams(MATCH, MATCH));
         buildHome();
         bar = new TopBar(this);
         root.addView(bar, TopBar.params(prefs.barPos()));
@@ -130,14 +140,21 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         bar.start();
+        if (!drawerOpen) aurora.start();
         loadContinue(false);
+        armIdle(); // reinicia a contagem de 3 min
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        resumed = false;
+        Bg.UI.removeCallbacks(idle); // outro app ou tela desligando: nada de proteção em segundo plano
+        if (saver != null) saver.close(false);
         bar.stop();
+        aurora.stop(); // outro app em primeiro plano: a animação para (zero GPU)
     }
 
     @Override
@@ -154,6 +171,10 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (saver != null) saver.close(false);
+        armIdle();
+        // Teste/diagnóstico: am start -n com.lumen.launcher/.MainActivity --ez saver true
+        if (intent.getBooleanExtra("saver", false)) Bg.UI.postDelayed(this::startSaver, 1500);
         boolean alreadyHome = hasWindowFocus()
                 && (intent.getFlags() & Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT) == 0;
         closeSheet();
@@ -165,6 +186,55 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
             dockRail.smoothScrollTo(0, 0);
             if (dockRow.getChildCount() > 0) dockRow.getChildAt(0).requestFocus();
         }
+    }
+
+    // ------------------------------------------------------------------ proteção de tela (Aerial)
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        if (saver != null) {
+            // Qualquer botão fecha a proteção e o evento é consumido (não abre nada por baixo).
+            if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                swallowUpKey = e.getKeyCode();
+                saver.close(true);
+            } else if (e.getAction() == KeyEvent.ACTION_UP && e.getKeyCode() == swallowUpKey) {
+                swallowUpKey = -1;
+            }
+            return true;
+        }
+        if (e.getAction() == KeyEvent.ACTION_UP && e.getKeyCode() == swallowUpKey) {
+            swallowUpKey = -1; // o "soltar" do botão que fechou a proteção também não vaza
+            return true;
+        }
+        if (e.getAction() == KeyEvent.ACTION_DOWN) swallowUpKey = -1;
+        armIdle();
+        return super.dispatchKeyEvent(e);
+    }
+
+    @Override
+    public void onUserInteraction() {
+        super.onUserInteraction();
+        if (saver == null) armIdle();
+    }
+
+    private void armIdle() {
+        Bg.UI.removeCallbacks(idle);
+        if (resumed && saver == null && prefs.screensaver()) Bg.UI.postDelayed(idle, IDLE_MS);
+    }
+
+    private void startSaver() {
+        if (!resumed || saver != null || !prefs.screensaver()) return;
+        if (drawerOpen || sheet != null) {
+            armIdle(); // só na tela inicial; com gaveta ou menu aberto, espera mais um ciclo
+            return;
+        }
+        aurora.stop();
+        saver = new AerialScreensaver(this, prefs.screensaver4k(), () -> {
+            saver = null;
+            if (resumed && !drawerOpen && prefs.wallpaper() == Prefs.WALL_AURORA) aurora.start();
+            armIdle();
+        });
+        saver.show(root);
     }
 
     @Override
@@ -980,6 +1050,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         home.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f).setDuration(240).setInterpolator(Ui.OUT).start();
         focusFirstIn(drawerList);
         home.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        aurora.stop(); // a gaveta cobre o fundo: não precisa animar
     }
 
     private void closeDrawer() {
@@ -990,6 +1061,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         else if (dockRow.getChildCount() > 0) dockRow.getChildAt(0).requestFocus();
         drawer.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         home.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(Ui.OUT).start();
+        aurora.start();
         drawer.animate().alpha(0f).translationY(Ui.dp(56)).setDuration(220).setInterpolator(Ui.OUT).withEndAction(() -> {
             if (drawerOpen) return;
             drawer.setVisibility(View.GONE);
@@ -1221,11 +1293,23 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         return null;
     }
 
+    private boolean isResumedCompat() {
+        return getWindow() != null && getWindow().getDecorView().isShown() && !isFinishing();
+    }
+
     static File customWallpaper(Context c) { return new File(c.getFilesDir(), "custom_wallpaper"); }
 
     private void applyWallpaper() {
         int w = prefs.wallpaper();
         int token = ++wallToken;
+        if (w == Prefs.WALL_AURORA) {
+            setWall(new android.graphics.drawable.ColorDrawable(AuroraView.BASE));
+            aurora.setVisibility(View.VISIBLE);
+            if (hasWindowFocus() || isResumedCompat()) aurora.start();
+            return;
+        }
+        aurora.stop();
+        aurora.setVisibility(View.GONE);
         if (w < WallpaperDrawable.COUNT) {
             setWall(new WallpaperDrawable(w, null));
             return;
