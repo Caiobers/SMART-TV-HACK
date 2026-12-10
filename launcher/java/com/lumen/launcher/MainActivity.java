@@ -73,6 +73,12 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
     private TopBar bar;
     private View focusBeforeDrawer, focusBeforeSheet;
     private boolean drawerOpen;
+    /** Proteção de tela (Aerial): só existe enquanto está visível. */
+    private AerialScreensaver saver;
+    private boolean resumed;
+    private int swallowUpKey = -1;
+    static final long IDLE_MS = 180000;
+    private final Runnable idle = this::startSaver;
     private long lastContinueLoad;
     private String contSignature = "";
     private int wallToken;
@@ -134,14 +140,19 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         bar.start();
         if (!drawerOpen) aurora.start();
         loadContinue(false);
+        armIdle(); // reinicia a contagem de 3 min
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        resumed = false;
+        Bg.UI.removeCallbacks(idle); // outro app ou tela desligando: nada de proteção em segundo plano
+        if (saver != null) saver.close(false);
         bar.stop();
         aurora.stop(); // outro app em primeiro plano: a animação para (zero GPU)
     }
@@ -160,6 +171,8 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (saver != null) saver.close(false);
+        armIdle();
         boolean alreadyHome = hasWindowFocus()
                 && (intent.getFlags() & Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT) == 0;
         closeSheet();
@@ -171,6 +184,55 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
             dockRail.smoothScrollTo(0, 0);
             if (dockRow.getChildCount() > 0) dockRow.getChildAt(0).requestFocus();
         }
+    }
+
+    // ------------------------------------------------------------------ proteção de tela (Aerial)
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        if (saver != null) {
+            // Qualquer botão fecha a proteção e o evento é consumido (não abre nada por baixo).
+            if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                swallowUpKey = e.getKeyCode();
+                saver.close(true);
+            } else if (e.getAction() == KeyEvent.ACTION_UP && e.getKeyCode() == swallowUpKey) {
+                swallowUpKey = -1;
+            }
+            return true;
+        }
+        if (e.getAction() == KeyEvent.ACTION_UP && e.getKeyCode() == swallowUpKey) {
+            swallowUpKey = -1; // o "soltar" do botão que fechou a proteção também não vaza
+            return true;
+        }
+        if (e.getAction() == KeyEvent.ACTION_DOWN) swallowUpKey = -1;
+        armIdle();
+        return super.dispatchKeyEvent(e);
+    }
+
+    @Override
+    public void onUserInteraction() {
+        super.onUserInteraction();
+        if (saver == null) armIdle();
+    }
+
+    private void armIdle() {
+        Bg.UI.removeCallbacks(idle);
+        if (resumed && saver == null && prefs.screensaver()) Bg.UI.postDelayed(idle, IDLE_MS);
+    }
+
+    private void startSaver() {
+        if (!resumed || saver != null || !prefs.screensaver()) return;
+        if (drawerOpen || sheet != null) {
+            armIdle(); // só na tela inicial; com gaveta ou menu aberto, espera mais um ciclo
+            return;
+        }
+        aurora.stop();
+        saver = new AerialScreensaver(this, prefs.screensaver4k(), () -> {
+            saver = null;
+            if (resumed && !drawerOpen && prefs.wallpaper() == Prefs.WALL_AURORA) aurora.start();
+            armIdle();
+        });
+        saver.show(root);
     }
 
     @Override

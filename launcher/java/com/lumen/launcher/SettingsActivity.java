@@ -287,6 +287,7 @@ public class SettingsActivity extends Activity {
         nav("Apps do Dock", String.valueOf(prefs.favorites().size()), () -> push("Apps do Dock", this::dockPage));
         nav("Continue Assistindo", prefs.showContinue() ? "Ativado" : "Desativado", () -> push("Continue Assistindo", this::continuePage));
         nav("Apps ocultos", String.valueOf(prefs.hidden().size()), () -> push("Apps ocultos", this::hiddenPage));
+        nav("Proteção de tela", prefs.screensaver() ? "Aerial" : "Desativada", () -> push("Proteção de tela", this::saverPage));
 
         header("Sistema da TV");
         nav("Rede e Wi-Fi", "", () -> system("android.settings.WIFI_SETTINGS", "android.settings.WIRELESS_SETTINGS", "android.settings.SETTINGS"));
@@ -361,6 +362,14 @@ public class SettingsActivity extends Activity {
                 prefs.setFavorites(f);
             });
         }
+    }
+
+    private void saverPage() {
+        toggle("Vídeos aéreos (Aerial)", prefs.screensaver(), prefs::setScreensaver);
+        toggle("Qualidade 4K (SDR)", prefs.screensaver4k(), prefs::setScreensaver4k);
+        note("Começa após 3 minutos sem usar o controle na tela inicial. Vídeos aéreos da Apple, sem som, "
+                + "em 1080p por padrão (4K pesa mais na rede e na TV). Qualquer botão volta. "
+                + "Precisa de internet; a lista de vídeos fica guardada na TV.");
     }
 
     private void continuePage() {

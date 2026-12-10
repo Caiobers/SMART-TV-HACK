@@ -16,6 +16,7 @@ Resultado esperado: APK bem abaixo de 2 MB, poucos MB de RAM, nenhum serviço em
 | Dock | Favoritos + card **PlayStation** (troca direta de HDMI pelo `TvInputManager`) + atalhos para a Gaveta e os Ajustes. Segure OK para mover/remover. |
 | Gaveta | Grade alfabética (pt-BR), abre com **↓** no Dock ou pelo botão; **↑** na 1ª linha ou **Voltar** fecha. Ocultar apps sem desinstalar. |
 | Papel de parede | **Aurora animada** (padrão: manchas radiais em GPU, ciclo de 30 s, pausa fora da tela inicial) + 5 fundos abstratos gerados por código (0 KB no APK) + imagem da TV (seletor nativo) ou enviada por ADB. Vinheta e escurecimento automáticos. |
+| Proteção de tela | **Aerial**: após 3 min sem usar o controle na tela inicial, vídeos aéreos da Apple em tela cheia, sem som (MediaPlayer nativo, 1080p SDR por padrão, 4K SDR opcional; nunca HDR/Dolby Vision). Lista do feed aberto AerialViews em cache, com 10 vídeos embutidos de reserva. Local no canto inferior esquerdo, hora/data no superior direito; qualquer botão volta. |
 | Ajustes | Painel lateral translúcido: personalização do launcher + atalhos nativos (Rede e Wi-Fi, Bluetooth e Controles, Imagem e Som, Aplicativos, Configurações completas). |
 
 ## Passo a passo (fluxo obrigatório de segurança)

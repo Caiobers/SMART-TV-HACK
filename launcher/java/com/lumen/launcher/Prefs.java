@@ -12,7 +12,7 @@ import java.util.Set;
 final class Prefs {
     static final String K_BAR = "bar_pos", K_WALL = "wallpaper", K_WALL_STAMP = "wallpaper_stamp",
             K_HDMI = "ps_input", K_CONT = "continue_show", K_FAV = "favorites", K_HIDDEN = "hidden",
-            K_IPTV = "iptv_pkg", K_INIT = "initialized";
+            K_IPTV = "iptv_pkg", K_INIT = "initialized", K_SAVER = "screensaver", K_SAVER_4K = "screensaver_4k";
 
     /** Token do card do PlayStation dentro da lista de favoritos do Dock. */
     static final String PS_TOKEN = "@playstation";
@@ -77,6 +77,16 @@ final class Prefs {
     Set<String> hidden() { return new HashSet<>(sp.getStringSet(K_HIDDEN, Collections.<String>emptySet())); }
 
     void setHidden(Set<String> s) { sp.edit().putStringSet(K_HIDDEN, new HashSet<>(s)).apply(); }
+
+    /** Proteção de tela Aerial após 3 min sem uso (padrão: ligada). */
+    boolean screensaver() { return sp.getBoolean(K_SAVER, true); }
+
+    void setScreensaver(boolean v) { sp.edit().putBoolean(K_SAVER, v).apply(); }
+
+    /** 4K SDR em vez de 1080p SDR (padrão: 1080p, mais leve para a TV low_ram). */
+    boolean screensaver4k() { return sp.getBoolean(K_SAVER_4K, false); }
+
+    void setScreensaver4k(boolean v) { sp.edit().putBoolean(K_SAVER_4K, v).apply(); }
 
     boolean initialized() { return sp.getBoolean(K_INIT, false); }
 }
