@@ -217,6 +217,7 @@ final class MediaHistory {
             try {
                 if (e.pkg.contains("youtube") && !e.pkg.contains("music")) url = youtubeThumb(e.title, e.sub);
                 else if (e.pkg.contains("spotify") || e.pkg.contains("music") || e.pkg.contains("deezer")) url = albumCover(e.title, e.sub);
+                else url = videoArt(e.title, e.sub); // Netflix, Apple TV, Disney+, Max, Globoplay, IPTV...
                 if (url != null) {
                     File f = artFile(c, e.pkg + "|" + e.title);
                     if (download(url, f) || download(url.replace("maxresdefault", "mqdefault"), f)) found.put(key(e), Uri.fromFile(f).toString());
@@ -266,6 +267,23 @@ final class MediaHistory {
         if (r == null || r.length() == 0) return null;
         String art = r.getJSONObject(0).optString("artworkUrl100", null);
         return art == null ? null : art.replace("100x100bb", "600x600bb");
+    }
+
+    /** Filme ou série pelo catálogo público do iTunes (tenta título e subtítulo; série e depois filme). */
+    private static String videoArt(String title, String sub) throws Exception {
+        for (String term : new String[]{title, sub}) {
+            if (term == null || term.trim().length() < 2) continue;
+            for (String entity : new String[]{"tvSeason", "movie"}) {
+                String json = get("https://itunes.apple.com/search?media=" + ("movie".equals(entity) ? "movie" : "tvShow")
+                        + "&entity=" + entity + "&limit=1&country=BR&term=" + URLEncoder.encode(term.trim(), "UTF-8"), 200_000);
+                if (json == null) continue;
+                JSONArray r = new JSONObject(json).optJSONArray("results");
+                if (r == null || r.length() == 0) continue;
+                String art = r.getJSONObject(0).optString("artworkUrl100", null);
+                if (art != null) return art.replace("100x100bb", "600x600bb");
+            }
+        }
+        return null;
     }
 
     private static String get(String url, int max) throws Exception {
