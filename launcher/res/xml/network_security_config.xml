@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- O Android 11 da TV não conhece a raiz da Apple usada pelos vídeos Aerial (sylvan.apple.com).
+     A raiz extra vale SÓ para esse domínio; o resto do app usa apenas as raízes do sistema. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config>
+        <domain includeSubdomains="true">sylvan.apple.com</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/apple_ca" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

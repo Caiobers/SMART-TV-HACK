@@ -363,7 +363,35 @@ final class AerialScreensaver extends FrameLayout implements TextureView.Surface
             return code == 200 || code == 206;
         } catch (Exception e) {
             Log.w(TAG, "teste " + url.substring(0, url.indexOf(':')) + " falhou: " + e);
+            if (e instanceof javax.net.ssl.SSLException) logChain(url);
             return false;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    /** Só para diagnóstico: lê a cadeia de certificados do servidor (sem baixar nada) e registra no log. */
+    private static void logChain(String url) {
+        javax.net.ssl.HttpsURLConnection c = null;
+        try {
+            javax.net.ssl.TrustManager[] peek = {new javax.net.ssl.X509TrustManager() {
+                public void checkClientTrusted(java.security.cert.X509Certificate[] ch, String a) {}
+                public void checkServerTrusted(java.security.cert.X509Certificate[] ch, String a) {}
+                public java.security.cert.X509Certificate[] getAcceptedIssuers() { return new java.security.cert.X509Certificate[0]; }
+            }};
+            javax.net.ssl.SSLContext ctx = javax.net.ssl.SSLContext.getInstance("TLS");
+            ctx.init(null, peek, null);
+            c = (javax.net.ssl.HttpsURLConnection) new URL(url).openConnection();
+            c.setSSLSocketFactory(ctx.getSocketFactory());
+            c.setRequestMethod("HEAD");
+            c.setConnectTimeout(8000);
+            c.connect();
+            for (java.security.cert.Certificate cert : c.getServerCertificates()) {
+                java.security.cert.X509Certificate x = (java.security.cert.X509Certificate) cert;
+                Log.i(TAG, "cadeia: " + x.getSubjectX500Principal().getName() + " <- " + x.getIssuerX500Principal().getName());
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "não foi possível ler a cadeia: " + e);
         } finally {
             if (c != null) c.disconnect();
         }
