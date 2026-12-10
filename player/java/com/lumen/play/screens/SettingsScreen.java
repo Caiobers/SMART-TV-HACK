@@ -10,6 +10,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.lumen.play.data.Db;
+import com.lumen.play.data.Profiles;
 import com.lumen.play.data.Store;
 import com.lumen.play.design.GlassButton;
 import com.lumen.play.design.GlassField;
@@ -25,7 +26,8 @@ public final class SettingsScreen implements Screen {
     private final Host host;
     private final ScrollView root;
     private final LinearLayout col;
-    private LinearLayout accountPanel, formPanel;
+    private LinearLayout accountPanel, formPanel, profilesPanel;
+    private boolean confirmRemove;
     private TextView accountText, countsText, status;
     private GlassButton xtreamTab, m3uTab, enter, refresh, change, fmtTs, fmtHls;
     private GlassField server, user, pass, m3u;
@@ -49,6 +51,7 @@ public final class SettingsScreen implements Screen {
         holder.addView(col, new FrameLayout.LayoutParams(Theme.dp(620), -2, Gravity.CENTER_HORIZONTAL));
 
         buildAccount();
+        buildProfiles();
         buildForm();
         buildPlayback();
         buildNotebook();
@@ -114,6 +117,54 @@ public final class SettingsScreen implements Screen {
             formPanel.setVisibility(View.VISIBLE);
             (xtreamMode ? server : m3u).requestFocus();
         });
+    }
+
+    // ---------- várias listas ----------
+
+    private void buildProfiles() {
+        profilesPanel = panel("Listas", "Suas listas nesta TV");
+        TextView t = Theme.text(c, "Cada lista guarda seus próprios favoritos e o Continuar Assistindo. Trocar é instantâneo.",
+                Theme.T_CAPTION + 1, Theme.TEXT3, Theme.REG);
+        t.setSingleLine(false);
+        profilesPanel.addView(t, lp(-1, 8));
+        String active = Profiles.active(c);
+        java.util.List<String> ids = Profiles.all(c);
+        LinearLayout r = null;
+        int n = 0;
+        for (String id : ids) {
+            if (n % 2 == 0) {
+                r = row();
+                profilesPanel.addView(r, lp(-2, n == 0 ? 18 : 12));
+            }
+            boolean on = id.equals(active);
+            GlassButton b = new GlassButton(c, (on ? "\u2713\u2002" : "") + Profiles.label(c, id));
+            b.setAlpha(on ? 1f : 0.75f);
+            b.setOnClickListener(v -> host.switchProfile(id));
+            addButton(r, b);
+            n++;
+        }
+        LinearLayout actions = row();
+        GlassButton add = new GlassButton(c, "+ Adicionar outra lista");
+        add.setOnClickListener(v -> host.switchProfile(null));
+        addButton(actions, add);
+        if (ids.size() > 1) {
+            GlassButton del = new GlassButton(c, "Remover esta lista");
+            del.setOnClickListener(v -> {
+                if (!confirmRemove) {
+                    confirmRemove = true;
+                    del.setText("Toque de novo para remover");
+                    host.hint("Isso apaga esta lista, os favoritos e o histórico dela desta TV.");
+                    del.postDelayed(() -> {
+                        confirmRemove = false;
+                        del.setText("Remover esta lista");
+                    }, 5000);
+                    return;
+                }
+                host.removeProfile();
+            });
+            addButton(actions, del);
+        }
+        profilesPanel.addView(actions, lp(-2, 18));
     }
 
     // ---------- formulário ----------
@@ -238,6 +289,8 @@ public final class SettingsScreen implements Screen {
     private void refreshState() {
         boolean conf = Store.configured(c);
         accountPanel.setVisibility(conf ? View.VISIBLE : View.GONE);
+        // Lista nova ainda sem dados: mostra as outras para poder voltar.
+        profilesPanel.setVisibility(conf || Profiles.all(c).size() > 1 ? View.VISIBLE : View.GONE);
         formPanel.setVisibility(conf ? View.GONE : View.VISIBLE);
         if (conf) {
             String src = Store.XTREAM.equals(Store.type(c))

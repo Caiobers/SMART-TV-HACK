@@ -233,7 +233,7 @@ public final class HomeScreen implements Screen {
             List<Media> cw = db.continueWatching(15);
             List<Media> fav = db.list(db.favorites(Db.LIVE, 20));
             boolean favChannels = !fav.isEmpty();
-            List<Media> chans = favChannels ? fav : db.list(db.items(Db.LIVE, Db.CAT_ALL)).subList(0, 0);
+            List<Media> chans = fav;
             if (!favChannels) {
                 android.database.Cursor cu = db.items(Db.LIVE, Db.CAT_ALL);
                 chans = new ArrayList<>();
@@ -275,7 +275,7 @@ public final class HomeScreen implements Screen {
     /** Busca sinopse, gênero, ano e arte larga dos destaques (get_vod_info), um por vez. */
     private void enrichFeatured() {
         final List<Media> list = featured;
-        Bg.run(() -> {
+        Bg.net(() -> {
             for (Media m : list) {
                 if (m.synopsis != null) continue;
                 try {

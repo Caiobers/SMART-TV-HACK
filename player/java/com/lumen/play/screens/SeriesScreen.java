@@ -147,7 +147,7 @@ public final class SeriesScreen implements Screen {
     }
 
     private void load() {
-        Bg.run(() -> {
+        Bg.net(() -> {
             List<Media> eps;
             String err = null;
             try {

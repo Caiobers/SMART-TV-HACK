@@ -21,13 +21,26 @@ public final class Db extends SQLiteOpenHelper {
     public static final String CAT_FAV = "\u0001fav", CAT_ALL = "\u0001all";
 
     private static Db inst;
+    private static String instProfile;
 
+    /** Banco da lista ativa (cada lista/perfil tem o seu). */
     public static synchronized Db get(Context c) {
-        if (inst == null) inst = new Db(c.getApplicationContext());
+        String p = Profiles.active(c);
+        if (inst == null || !p.equals(instProfile)) {
+            if (inst != null) inst.close();
+            inst = new Db(c.getApplicationContext(), Profiles.dbName(p));
+            instProfile = p;
+        }
         return inst;
     }
 
-    private Db(Context c) { super(c, "play.db", null, 1); }
+    static synchronized void closeAll() {
+        if (inst != null) inst.close();
+        inst = null;
+        instProfile = null;
+    }
+
+    private Db(Context c, String name) { super(c, name, null, 3); }
 
     @Override
     public void onConfigure(SQLiteDatabase db) {
@@ -42,23 +55,52 @@ public final class Db extends SQLiteOpenHelper {
         // sid: id do Xtream (para get_vod_info / get_series_info / get_short_epg).
         db.execSQL("CREATE TABLE item (_id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, cid TEXT, "
                 + "skey TEXT NOT NULL, name TEXT NOT NULL, num INTEGER, logo TEXT, url TEXT NOT NULL, epg TEXT, "
-                + "rating TEXT, added INTEGER, sid TEXT)");
+                + "rating TEXT, added INTEGER, sid TEXT, norm TEXT)");
         db.execSQL("CREATE INDEX item_cat ON item (kind, cid, num)");
         db.execSQL("CREATE INDEX item_key ON item (skey)");
         db.execSQL("CREATE INDEX item_added ON item (kind, added)");
+        createProg(db);
         db.execSQL("CREATE TABLE fav (skey TEXT PRIMARY KEY, kind TEXT, ts INTEGER)");
         db.execSQL("CREATE TABLE hist (skey TEXT PRIMARY KEY, kind TEXT, name TEXT, sub TEXT, logo TEXT, url TEXT, "
                 + "pos INTEGER, dur INTEGER, ts INTEGER)");
     }
 
     @Override
-    public void onUpgrade(SQLiteDatabase db, int oldV, int newV) {}
+    public void onUpgrade(SQLiteDatabase db, int oldV, int newV) {
+        if (oldV < 2) {
+            // v2: nome sem acentos para a Busca. Preenchido de novo na próxima sincronização.
+            db.execSQL("ALTER TABLE item ADD COLUMN norm TEXT");
+            db.execSQL("UPDATE item SET norm=lower(name)");
+        }
+        if (oldV < 3) createProg(db);
+    }
+
+    /** Guia de programação (XMLTV): só dos canais da lista e de poucas horas atrás até ~1 dia e meio à frente. */
+    private static void createProg(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS prog (ch TEXT NOT NULL, start INTEGER NOT NULL, stop INTEGER NOT NULL, "
+                + "title TEXT, descr TEXT)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS prog_ch ON prog (ch, stop)");
+    }
+
+    /** Minúsculas e sem acentos ("Ação" → "acao"), para buscar com o teclado simples. */
+    public static String norm(String s) {
+        if (s == null) return "";
+        String n = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD);
+        StringBuilder sb = new StringBuilder(n.length());
+        for (int i = 0; i < n.length(); i++) {
+            char ch = n.charAt(i);
+            if (Character.getType(ch) == Character.NON_SPACING_MARK) continue;
+            sb.append(Character.toLowerCase(ch));
+        }
+        return sb.toString();
+    }
 
     /** Apaga o catálogo (ao trocar de lista). Favoritos e histórico ficam. */
     public void clearCatalog() {
         SQLiteDatabase db = getWritableDatabase();
         db.delete("item", null, null);
         db.delete("cat", null, null);
+        db.delete("prog", null, null);
     }
 
     // ---------- leitura ----------
@@ -87,6 +129,55 @@ public final class Db extends SQLiteOpenHelper {
                 new String[] {kind, cid});
     }
 
+    /** Como {@link #items}, mais o programa atual de cada canal: colunas 10 título, 11 início, 12 fim (ms). */
+    public Cursor liveItems(String cid) {
+        String inner;
+        String[] args;
+        if (CAT_FAV.equals(cid)) {
+            inner = "SELECT " + prefixed("i") + " FROM item i JOIN fav f ON f.skey=i.skey WHERE i.kind='live' "
+                    + "GROUP BY i.skey ORDER BY f.ts DESC";
+            args = new String[0];
+        } else if (cid == null || CAT_ALL.equals(cid)) {
+            inner = "SELECT " + ITEM_COLS + " FROM item WHERE kind='live' ORDER BY num, _id";
+            args = new String[0];
+        } else {
+            inner = "SELECT " + ITEM_COLS + " FROM item WHERE kind='live' AND cid=? ORDER BY num, _id";
+            args = new String[] {cid};
+        }
+        long now = System.currentTimeMillis();
+        String p = "(SELECT %s FROM prog WHERE ch=x.epg AND stop>" + now + " AND start<=" + now + " ORDER BY start DESC LIMIT 1)";
+        return getReadableDatabase().rawQuery("SELECT x.*, " + String.format(p, "title") + ", " + String.format(p, "start")
+                + ", " + String.format(p, "stop") + " FROM (" + inner + ") x", args);
+    }
+
+    public static final int C_NOW = 10, C_NOW_START = 11, C_NOW_STOP = 12;
+
+    /** Próximos programas de um canal (a partir do atual). Cada item: {título, início, fim, descrição}. */
+    public List<String[]> programs(String ch, int limit) {
+        List<String[]> out = new ArrayList<>();
+        if (ch == null || ch.isEmpty()) return out;
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT title, start, stop, descr FROM prog WHERE ch=? AND stop>? "
+                + "ORDER BY start LIMIT " + limit, new String[] {ch, String.valueOf(System.currentTimeMillis())})) {
+            while (c.moveToNext()) out.add(new String[] {c.getString(0), c.getString(1), c.getString(2), c.getString(3)});
+        }
+        return out;
+    }
+
+    public boolean hasGuide() {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT 1 FROM prog LIMIT 1", null)) {
+            return c.moveToFirst();
+        }
+    }
+
+    /** Ids de guia (tvg-id / epg_channel_id) dos canais da lista. */
+    public java.util.Set<String> guideIds() {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT DISTINCT epg FROM item WHERE kind='live' AND epg IS NOT NULL", null)) {
+            while (c.moveToNext()) out.add(c.getString(0));
+        }
+        return out;
+    }
+
     public Cursor favorites(String kind, int limit) {
         return getReadableDatabase().rawQuery("SELECT " + prefixed("i") + " FROM item i JOIN fav f ON f.skey=i.skey "
                 + "WHERE i.kind=? GROUP BY i.skey ORDER BY f.ts DESC" + (limit > 0 ? " LIMIT " + limit : ""),
@@ -98,9 +189,12 @@ public final class Db extends SQLiteOpenHelper {
                 + "ORDER BY (logo IS NULL), added DESC, _id DESC LIMIT " + limit, new String[] {kind});
     }
 
+    /** Busca por trecho do nome (sem acento/maiúscula). Quem começa com o termo vem primeiro. */
     public Cursor search(String kind, String q, int limit) {
-        return getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind=? AND name LIKE ? "
-                + "ORDER BY num, _id LIMIT " + limit, new String[] {kind, "%" + q + "%"});
+        String n = norm(q).replace("%", "").replace("_", "").trim();
+        return getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind=? AND norm LIKE ? "
+                + "ORDER BY (norm NOT LIKE ?), (norm NOT LIKE ?), length(name), _id LIMIT " + limit,
+                new String[] {kind, "%" + n + "%", n + "%", "% " + n + "%"});
     }
 
     public int count(String kind) {
@@ -245,8 +339,8 @@ public final class Db extends SQLiteOpenHelper {
                 db.delete("item", "kind=?", new String[] {kind});
                 db.delete("cat", "kind=?", new String[] {kind});
             }
-            insItem = db.compileStatement("INSERT INTO item (kind, cid, skey, name, num, logo, url, epg, rating, added, sid) "
-                    + "VALUES (?,?,?,?,?,?,?,?,?,?,?)");
+            insItem = db.compileStatement("INSERT INTO item (kind, cid, skey, name, num, logo, url, epg, rating, added, sid, norm) "
+                    + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)");
             insCat = db.compileStatement("INSERT OR IGNORE INTO cat (kind, cid, name, pos) VALUES (?,?,?,?)");
         }
 
@@ -273,6 +367,7 @@ public final class Db extends SQLiteOpenHelper {
             bind(insItem, 9, rating);
             insItem.bindLong(10, added);
             bind(insItem, 11, sid);
+            insItem.bindString(12, norm(name));
             insItem.executeInsert();
         }
 

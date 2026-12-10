@@ -10,7 +10,9 @@ import android.widget.FrameLayout;
 import android.widget.TextView;
 
 import com.lumen.play.data.Db;
+import com.lumen.play.data.Epg;
 import com.lumen.play.data.Media;
+import com.lumen.play.data.Profiles;
 import com.lumen.play.data.Store;
 import com.lumen.play.data.Sync;
 import com.lumen.play.design.Ambient;
@@ -19,7 +21,7 @@ import com.lumen.play.design.Theme;
 import com.lumen.play.screens.CatalogScreen;
 import com.lumen.play.screens.HomeScreen;
 import com.lumen.play.screens.LiveScreen;
-import com.lumen.play.screens.PlaceholderScreen;
+import com.lumen.play.screens.SearchScreen;
 import com.lumen.play.screens.Screen;
 import com.lumen.play.screens.SeriesScreen;
 import com.lumen.play.screens.SettingsScreen;
@@ -77,6 +79,8 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         if (Store.configured(this) && (System.currentTimeMillis() - Store.lastSync(this) > AUTO_SYNC_MS
                 || Db.get(this).count(Db.LIVE) + Db.get(this).count(Db.VOD) == 0)) {
             sync();
+        } else {
+            refreshGuide(false);
         }
         handleIntent(getIntent());
     }
@@ -115,10 +119,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
                 s = new CatalogScreen(this, this, Db.SERIES);
                 break;
             case NavBar.SEARCH:
-                PlaceholderScreen p = new PlaceholderScreen(this, this, "Busca",
-                        "Teclado em grade para o controle remoto, com resultados de canais, filmes e séries enquanto você digita.");
-                p.onBackToHome(v -> goHome());
-                s = p;
+                s = new SearchScreen(this, this);
                 break;
             default:
                 s = new SettingsScreen(this, this);
@@ -200,7 +201,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         if (syncing || !Store.configured(this)) return;
         syncing = true;
         progress("Conectando…");
-        Bg.run(() -> {
+        Bg.thread(() -> {
             String err = null;
             try {
                 Sync.run(getApplicationContext(), msg -> Bg.ui(() -> progress(msg)));
@@ -224,6 +225,23 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
                             + db.count(Db.SERIES) + " séries.");
                 }
                 for (Screen s : screens) if (s != null) s.onCatalogChanged();
+                if (fe == null) refreshGuide(true);
+            });
+        });
+    }
+
+    private static boolean guideLoading;
+
+    /** Guia XMLTV em segundo plano, depois do catálogo (ou sozinho quando venceu). Não bloqueia nada. */
+    private void refreshGuide(boolean force) {
+        if (guideLoading || !Store.configured(this) || (!force && !Epg.due(this))) return;
+        guideLoading = true;
+        final android.content.Context app = getApplicationContext();
+        Bg.thread(() -> {
+            boolean ok = Sync.guide(app, msg -> { });
+            Bg.ui(() -> {
+                guideLoading = false;
+                if (ok) for (Screen s : screens) if (s != null) s.onGuideChanged();
             });
         });
     }
@@ -231,6 +249,37 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     private void progress(String msg) {
         syncStatus = msg;
         for (Screen s : screens) if (s != null) s.onSyncProgress(msg, syncing);
+    }
+
+    @Override
+    public void switchProfile(String id) {
+        if (syncing) {
+            hint("Aguarde a lista terminar de baixar.");
+            return;
+        }
+        if (id == null) Profiles.create(this);
+        else if (id.equals(Profiles.active(this))) return;
+        else Profiles.setActive(this, id);
+        restart();
+    }
+
+    @Override
+    public void removeProfile() {
+        if (syncing) {
+            hint("Aguarde a lista terminar de baixar.");
+            return;
+        }
+        Profiles.remove(this, Profiles.active(this));
+        restart();
+    }
+
+    /** Recria a casca inteira com os dados da lista ativa (telas, fileiras e banco). */
+    private void restart() {
+        syncStatus = "";
+        Intent i = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(i);
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+        finish();
     }
 
     @Override
@@ -278,6 +327,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
             event.startTracking();
             return true;
         }
+        if (overlay == null && current instanceof SearchScreen && ((SearchScreen) current).onKey(event)) return true;
         return super.onKeyDown(keyCode, event);
     }
 

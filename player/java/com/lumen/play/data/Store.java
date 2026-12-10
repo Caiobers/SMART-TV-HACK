@@ -16,7 +16,7 @@ public final class Store {
     public static final String DEFAULT_UA = "VLC/3.0.20 LibVLC/3.0.20";
 
     private static SharedPreferences sp(Context c) {
-        return c.getApplicationContext().getSharedPreferences("play", Context.MODE_PRIVATE);
+        return c.getApplicationContext().getSharedPreferences(Profiles.prefsName(Profiles.active(c)), Context.MODE_PRIVATE);
     }
 
     public static boolean configured(Context c) {
@@ -31,6 +31,22 @@ public final class Store {
     public static String pass(Context c) { return sp(c).getString("pass", ""); }
     public static String m3u(Context c) { return sp(c).getString("m3u", ""); }
     public static String epg(Context c) { return sp(c).getString("epg", ""); }
+    /** Guia XMLTV: o link digitado pelo usuário; senão o url-tvg da M3U; senão o xmltv.php do Xtream. */
+    public static String epgUrl(Context c) {
+        String e = epg(c);
+        if (!e.isEmpty()) return e;
+        e = sp(c).getString("epg_auto", "");
+        if (!e.isEmpty()) return e;
+        if (XTREAM.equals(type(c)) && !server(c).isEmpty()) {
+            return Uri.parse(server(c) + "/xmltv.php").buildUpon()
+                    .appendQueryParameter("username", user(c))
+                    .appendQueryParameter("password", pass(c)).build().toString();
+        }
+        return "";
+    }
+    public static void setEpgAuto(Context c, String url) { sp(c).edit().putString("epg_auto", url == null ? "" : url.trim()).apply(); }
+    public static long lastEpg(Context c) { return sp(c).getLong("last_epg", 0); }
+    public static void setLastEpg(Context c, long t) { sp(c).edit().putLong("last_epg", t).apply(); }
     /** "ts" (MPEG-TS, padrão) ou "m3u8" (HLS) para os canais ao vivo do Xtream. */
     public static String liveExt(Context c) { return sp(c).getString("live_ext", "ts"); }
     public static String ua(Context c) {

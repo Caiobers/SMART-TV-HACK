@@ -88,6 +88,18 @@ public final class Sync {
         Store.setLastSync(c, System.currentTimeMillis());
     }
 
+    /** Guia XMLTV depois do catálogo. Falha aqui não estraga a sincronização (o Xtream ainda tem o "agora"). */
+    public static boolean guide(Context c, Progress p) {
+        if (Store.epgUrl(c).isEmpty()) return false;
+        p.on("Baixando o guia de programação…");
+        try {
+            return Epg.download(c, p) > 0;
+        } catch (Exception e) {
+            Store.setLastEpg(c, System.currentTimeMillis() - 6L * 3600_000); // tenta de novo em ~2 h
+            return false;
+        }
+    }
+
     // ---------- Xtream Codes ----------
 
     public static String api(Context c, String action) {
@@ -404,6 +416,13 @@ public final class Sync {
                     header = true;
                     if (!line.startsWith("#EXTM3U") && !line.startsWith("#EXTINF")) {
                         throw new IOException("O link não é uma lista M3U.");
+                    }
+                    if (line.startsWith("#EXTM3U")) {
+                        // Guia indicado pela própria lista (url-tvg="a.xml,b.xml"): usa o primeiro.
+                        String tvg = attr(line, "url-tvg");
+                        if (tvg == null) tvg = attr(line, "x-tvg-url");
+                        if (tvg != null) tvg = tvg.split(",")[0].trim();
+                        Store.setEpgAuto(c, tvg);
                     }
                 }
                 if (line.startsWith("#EXTINF")) {

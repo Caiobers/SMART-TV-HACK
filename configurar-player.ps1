@@ -4,8 +4,10 @@
 # Uso (pergunta tudo):           .\configurar-player.ps1
 # Xtream Codes direto:           .\configurar-player.ps1 -Servidor http://exemplo.com:8080 -Usuario fulano
 # Link M3U:                      .\configurar-player.ps1 -M3u "http://exemplo.com/get.php?username=...&type=m3u_plus"
-# Opcional: -Formato ts|m3u8 (formato dos canais ao vivo)  -Tv 192.168.x.x
-param([string]$Tv, [string]$Servidor, [string]$Usuario, [string]$Senha, [string]$M3u, [string]$Formato)
+# Opcional: -Formato ts|m3u8 (formato dos canais ao vivo)  -Epg <link XMLTV>  -Tv 192.168.x.x
+# -NovaLista guarda como lista adicional (perfil) em vez de substituir a atual.
+# O guia normalmente vem sozinho (xmltv.php do Xtream ou url-tvg da M3U); -Epg so se o seu provedor mandar outro link.
+param([string]$Tv, [string]$Servidor, [string]$Usuario, [string]$Senha, [string]$M3u, [string]$Formato, [string]$Epg, [switch]$NovaLista)
 . "$PSScriptRoot\scripts\common.ps1"
 $ErrorActionPreference = 'Stop'
 $PlayPkg = 'com.lumen.play'
@@ -40,6 +42,8 @@ if ($M3u) {
         '--es', 'usuario', (Quote-Tv $Usuario.Trim()), '--es', 'senha', (Quote-Tv $Senha))
 }
 if ($Formato -in @('ts', 'm3u8')) { $extras += @('--es', 'formato', $Formato) }
+if ($NovaLista) { $extras += @('--ez', 'nova', 'true') }
+if ($Epg) { $extras += @('--es', 'epg', (Quote-Tv $Epg.Trim())) }
 
 $ErrorActionPreference = 'Continue'
 Connect-Tv $Tv

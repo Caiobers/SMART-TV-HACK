@@ -74,7 +74,7 @@ public final class Images {
                 return;
             }
         }
-        Bg.run(() -> {
+        Bg.net(() -> {
             Bitmap b = null;
             try {
                 byte[] data = bytes(app, url);

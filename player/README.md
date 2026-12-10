@@ -3,9 +3,8 @@
 Cliente IPTV para a Android TV (Xtream Codes e M3U/M3U8), com o visual do app Apple TV ("Liquid Glass" escuro)
 e a estrutura do IPTV Plus. Mesmo repositório e mesmas ferramentas do launcher Lumen.
 
-**Estado atual (2ª entrega):** lista real (Xtream Codes ou M3U) baixada para o cache SQLite, capas e logos
-baixadas sozinhas, abas Início, TV ao Vivo, Filmes, Séries e Ajustes funcionando, e o player Media3.
-Ainda faltam: Busca, guia XMLTV completo (hoje: "agora/a seguir" pelo Xtream), vários perfis e PiP.
+**Estado atual (3ª entrega):** lista real (Xtream Codes ou M3U) no cache SQLite, capas e logos baixadas sozinhas,
+abas Início, TV ao Vivo, Filmes, Séries, Busca e Ajustes, player Media3, guia XMLTV, várias listas (perfis) e miniplayer (PiP).
 Sem lista cadastrada, o Início mostra dados de exemplo (fictícios).
 
 ## Stack escolhida e por quê
@@ -65,13 +64,15 @@ player/
     │   ├── LiveScreen.java        ← categorias | canais | prévia com agora/a seguir
     │   ├── CatalogScreen.java     ← Filmes e Séries: categorias + grade de pôsteres
     │   ├── SeriesScreen.java      ← temporadas e episódios
-    │   ├── SettingsScreen.java    ← cadastro da lista, atualizar, formato
-    │   └── PlaceholderScreen.java ← Busca (próxima etapa)
+    │   ├── SearchScreen.java      ← teclado em grade + resultados enquanto digita
+    │   └── SettingsScreen.java    ← listas (perfis), cadastro, atualizar, formato
     ├── data/                      ← dados e cache local
     │   ├── Media.java             ← modelo único (filme, série, episódio, canal)
     │   ├── Mock.java              ← catálogo fictício para validar o visual
     │   ├── Store.java             ← perfil/lista configurada (fica só na TV)
-    │   ├── Db.java                ← cache SQLite (categorias, itens, favoritos, histórico)
+    │   ├── Db.java                ← cache SQLite (categorias, itens, guia, favoritos, histórico)
+    │   ├── Epg.java               ← guia XMLTV lido em fluxo (só canais da lista, −3 h a +36 h)
+    │   ├── Profiles.java          ← várias listas; cada uma com ajustes e banco próprios
     │   └── Sync.java              ← Xtream (player_api.php) e M3U lidos em fluxo
     ├── util/Bg.java               ← threads de segundo plano
     ├── util/Images.java           ← capas/logos: cache em memória (10 MB) e em disco (60 MB)
@@ -87,11 +88,21 @@ player/
 - **Voltar**: dentro da Home volta ao topo; em outra aba volta ao Início; na barra de abas fecha o app.
 - **TV ao Vivo**: OK assiste; segurar OK ou **Menu** marca o canal como favorito (★).
 - **Filmes/Séries**: OK abre; segurar OK ou **Menu** põe na Minha Lista. Em Continuar Assistindo, segurar OK remove.
+- **Busca**: letras e números em grade; não precisa de acento ("acao" acha "Ação"). Segure ⌫ para limpar.
+  Um teclado USB/Bluetooth também digita direto.
+- **Ajustes → Listas**: troque de lista, adicione outra ou remova a atual (pede confirmação).
 
 ### No player
 - Ao vivo: **↑/↓** ou **CH+/CH−** trocam de canal, **←** abre a lista de canais, **OK** mostra as informações.
 - Filmes e episódios: **←/→** voltam/avançam (acelera se segurar), **OK** pausa, retoma de onde parou.
 - **Menu** (ou segurar OK): áudio e legendas. As barras somem sozinhas em 3 s.
+- **Home** com vídeo tocando vai para o miniplayer (PiP), se a TV permitir. TVs marcadas como pouca RAM
+  (`low_ram`, caso da Philips) normalmente não têm PiP: aí a opção nem aparece e o Home só sai do player.
+
+### Guia de programação
+Baixado sozinho depois da lista e a cada 8 h: `xmltv.php` do Xtream, ou o `url-tvg` da M3U.
+Se o seu provedor mandar outro link, use `.\configurar-player.ps1 -Epg <link>`.
+Sem guia local, a TV ao Vivo usa o "agora/a seguir" do Xtream.
 
 ## Compilar e instalar
 
@@ -107,7 +118,8 @@ Na primeira compilação o script baixa o Media3 do Maven do Google para `build\
 Para cadastrar a sua lista, digite em **Ajustes** na TV ou envie do notebook (mais fácil):
 
 ```powershell
-.\configurar-player.ps1         # pergunta Xtream (servidor/usuário/senha) ou link M3U
+.\configurar-player.ps1             # pergunta Xtream (servidor/usuário/senha) ou link M3U
+.\configurar-player.ps1 -NovaLista  # guarda como outra lista em vez de trocar a atual
 ```
 
 Nenhuma lista, usuário ou senha vem no app ou no repositório: os dados vão só para o app na TV.

@@ -44,6 +44,7 @@ import androidx.media3.extractor.DefaultExtractorsFactory;
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
 
 import com.lumen.play.data.Db;
+import com.lumen.play.data.Epg;
 import com.lumen.play.data.Media;
 import com.lumen.play.data.Store;
 import com.lumen.play.data.Sync;
@@ -104,9 +105,15 @@ public final class PlayerActivity extends Activity {
     private long seekAccel;
     private float videoRatio = 16f / 9f;
 
+    /** Só um player por vez (RAM): um novo fecha o que estiver no miniplayer. */
+    private static PlayerActivity live;
+    private boolean wasPip;
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (live != null && live != this) live.finish();
+        live = this;
         Theme.init(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         buildUi();
@@ -116,7 +123,14 @@ public final class PlayerActivity extends Activity {
             String cid = i.getStringExtra(EXTRA_CID);
             long id = i.getLongExtra(EXTRA_ID, -1);
             Bg.run(() -> {
-                List<Media> l = Db.get(this).list(Db.get(this).items(Db.LIVE, cid));
+                List<Media> l = new ArrayList<>();
+                try (android.database.Cursor cu = Db.get(this).liveItems(cid)) {
+                    while (cu.moveToNext()) {
+                        Media cm = Db.media(cu);
+                        cm.nowTitle = cu.getString(Db.C_NOW);
+                        l.add(cm);
+                    }
+                }
                 Bg.ui(() -> {
                     channels.addAll(l);
                     index = 0;
@@ -300,11 +314,16 @@ public final class PlayerActivity extends Activity {
                 LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(Theme.dp(52), Theme.dp(32));
                 ll.leftMargin = Theme.dp(10);
                 row.addView(lg, ll);
+                LinearLayout col = new LinearLayout(PlayerActivity.this);
+                col.setOrientation(LinearLayout.VERTICAL);
                 TextView t = Theme.text(PlayerActivity.this, "", Theme.T_BODY, Theme.TEXT, Theme.SEMI);
+                col.addView(t);
+                TextView w = Theme.text(PlayerActivity.this, "", Theme.T_MICRO + 0.5f, Theme.TEXT3, Theme.MED);
+                col.addView(w);
                 LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
                 tl.leftMargin = Theme.dp(12);
-                row.addView(t, tl);
-                row.setTag(new View[] {n, lg, t});
+                row.addView(col, tl);
+                row.setTag(new View[] {n, lg, t, w});
                 v = row;
             }
             View[] h = (View[]) v.getTag();
@@ -313,6 +332,8 @@ public final class PlayerActivity extends Activity {
             Images.load((ImageView) h[1], m.poster, Theme.dp(52), Theme.dp(32));
             ((TextView) h[2]).setText(m.title);
             ((TextView) h[2]).setTextColor(pos == index ? 0xFF64D2FF : Theme.TEXT);
+            ((TextView) h[3]).setText(m.nowTitle == null ? "" : m.nowTitle);
+            h[3].setVisibility(m.nowTitle == null ? View.GONE : View.VISIBLE);
             return v;
         }
     };
@@ -421,12 +442,12 @@ public final class PlayerActivity extends Activity {
     }
 
     private void loadEpg(Media m) {
-        if (m.sid == null) return;
+        if (m.sid == null && m.epg == null) return;
         final long id = m.id;
-        Bg.run(() -> {
+        Bg.net(() -> {
             String[] e = null;
             try {
-                e = Sync.shortEpg(this, m.sid);
+                e = Epg.nowNext(this, m);
             } catch (Exception ignored) {
                 // sem EPG
             }
@@ -436,7 +457,7 @@ public final class PlayerActivity extends Activity {
                 SimpleDateFormat f = new SimpleDateFormat("HH:mm", new Locale("pt", "BR"));
                 String when = "";
                 try {
-                    long s = Long.parseLong(fe[2]) * 1000, en = Long.parseLong(fe[3]) * 1000;
+                    long s = Long.parseLong(fe[2]), en = Long.parseLong(fe[3]);
                     when = f.format(new Date(s)) + " – " + f.format(new Date(en));
                     seekBar.set((System.currentTimeMillis() - s) / (float) Math.max(1, en - s));
                     timeLeft.setText(f.format(new Date(s)));
@@ -603,6 +624,13 @@ public final class PlayerActivity extends Activity {
         } else {
             panel.addView(note("Sem legendas neste conteúdo"));
         }
+        if (pipSupported()) {
+            TextView pt = Theme.eyebrow(this, "Tela");
+            LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-2, -2);
+            pl.topMargin = Theme.dp(18);
+            panel.addView(pt, pl);
+            option("Miniplayer (PiP)", false, this::enterPip);
+        }
         panel.setVisibility(View.VISIBLE);
         panel.setAlpha(0f);
         panel.setTranslationX(Theme.dp(30));
@@ -655,7 +683,7 @@ public final class PlayerActivity extends Activity {
             String codec = f.sampleMimeType == null ? null : f.sampleMimeType.replace("audio/", "").toUpperCase(Locale.ROOT);
             if (f.channelCount >= 6) sb.append(" · 5.1");
             else if (f.channelCount == 2) sb.append(" · Estéreo");
-            if (codec != null && !codec.contains("MP4A")) sb.append(" · ").append(codec.replace("AC3", "Dolby Digital").replace("EAC3", "Dolby Digital+"));
+            if (codec != null && !codec.contains("MP4A")) sb.append(" · ").append(codec.replace("EAC3", "Dolby Digital+").replace("E-AC3", "Dolby Digital+").replace("AC3", "Dolby Digital"));
         }
         return sb.toString();
     }
@@ -834,6 +862,50 @@ public final class PlayerActivity extends Activity {
         super.onBackPressed();
     }
 
+    // ---------- miniplayer (PiP) ----------
+
+    /** TVs com pouca RAM (low_ram) normalmente não têm PiP: nesse caso a opção nem aparece. */
+    private boolean pipSupported() {
+        if (!getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) return false;
+        android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        return am == null || !am.isLowRamDevice();
+    }
+
+    private void enterPip() {
+        if (!pipSupported() || player == null || isInPictureInPictureMode()) return;
+        float r = Math.max(1f / 2.39f + 0.01f, Math.min(2.38f, videoRatio));
+        try {
+            enterPictureInPictureMode(new android.app.PictureInPictureParams.Builder()
+                    .setAspectRatio(new android.util.Rational(Math.round(r * 1000), 1000)).build());
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            // aparelho recusou: segue em tela cheia
+        }
+    }
+
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        // Botão Home com vídeo tocando: continua num cantinho (se a TV permitir).
+        if (player != null && player.isPlaying()) enterPip();
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean inPip, android.content.res.Configuration cfg) {
+        super.onPictureInPictureModeChanged(inPip, cfg);
+        if (inPip) {
+            wasPip = true;
+            hidePanel();
+            hideGuide();
+            hideInfo();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (live == this) live = null;
+        super.onDestroy();
+    }
+
     // ---------- ciclo de vida ----------
 
     @Override
@@ -870,5 +942,7 @@ public final class PlayerActivity extends Activity {
             session.release();
             session = null;
         }
+        // Miniplayer fechado: não deixa uma tela preta escondida na pilha.
+        if (wasPip) finish();
     }
 }

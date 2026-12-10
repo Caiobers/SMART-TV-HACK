@@ -30,6 +30,11 @@ public interface Screen {
         void playVod(Media m);
         /** Abre a página de uma série (temporadas e episódios). */
         void openSeries(Media m);
+
+        /** Troca para outra lista/perfil (id de {@link com.lumen.play.data.Profiles}); null cria uma nova. */
+        void switchProfile(String id);
+        /** Apaga a lista ativa e volta para outra. */
+        void removeProfile();
     }
 
     View view();
@@ -46,6 +51,9 @@ public interface Screen {
 
     /** O catálogo mudou (sincronização terminou ou lista trocada). */
     default void onCatalogChanged() {}
+
+    /** O guia de programação (XMLTV) foi atualizado. */
+    default void onGuideChanged() {}
 
     /** Progresso da sincronização mudou. */
     default void onSyncProgress(String status, boolean running) {}

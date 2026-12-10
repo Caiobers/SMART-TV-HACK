@@ -17,6 +17,7 @@ import android.widget.ListView;
 import android.widget.TextView;
 
 import com.lumen.play.data.Db;
+import com.lumen.play.data.Epg;
 import com.lumen.play.data.Media;
 import com.lumen.play.data.Store;
 import com.lumen.play.data.Sync;
@@ -127,6 +128,9 @@ public final class LiveScreen implements Screen {
         bl.topMargin = Theme.dp(12);
         info.addView(nowBar, bl);
         nextTitle = Theme.text(c, "", Theme.T_CAPTION + 1, Theme.TEXT2, Theme.MED);
+        nextTitle.setSingleLine(false);
+        nextTitle.setMaxLines(5);
+        nextTitle.setLineSpacing(Theme.dp(4), 1f);
         info.addView(nextTitle, lp(12));
         View spacer = new View(c);
         info.addView(spacer, new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -272,7 +276,7 @@ public final class LiveScreen implements Screen {
     private void loadChannels() {
         final String cid = currentCid;
         Bg.run(() -> {
-            Cursor cu = Db.get(c).items(Db.LIVE, cid);
+            Cursor cu = Db.get(c).liveItems(cid);
             cu.getCount(); // executa a consulta fora da thread principal
             Bg.ui(() -> {
                 if (!cid.equals(currentCid)) {
@@ -322,7 +326,7 @@ public final class LiveScreen implements Screen {
         infoNum.setText(m.number > 0 ? "CANAL " + m.number : "CANAL");
         infoArt.setBackground(m.poster == null ? new Art(Art.LOGO, m.seed, m.title) : null);
         Images.load(infoLogo, m.poster, Theme.dp(228), Theme.dp(98));
-        nowTitle.setText(Store.XTREAM.equals(Store.type(c)) ? "Carregando programação…" : "Programação indisponível");
+        nowTitle.setText("Carregando programação…");
         nowTime.setText("");
         nextTitle.setText("");
         nowBar.set(0);
@@ -330,31 +334,34 @@ public final class LiveScreen implements Screen {
         final long id = m.id;
         epgFor = id;
         chans.removeCallbacks(epgTask);
-        epgTask = () -> Bg.run(() -> {
-            String[] e = null;
-            try {
-                e = Sync.shortEpg(c, m.sid);
-            } catch (Exception ignored) {
-                // sem EPG
-            }
-            final String[] fe = e;
+        epgTask = () -> Bg.net(() -> {
+            String[] e = Epg.nowNext(c, m);
+            List<String[]> later = Db.get(c).programs(m.epg, 5);
             Bg.ui(() -> {
                 if (epgFor != id) return;
-                if (fe == null || fe[0] == null) {
+                if (e == null || e[0] == null) {
                     nowTitle.setText("Programação indisponível");
                     return;
                 }
-                nowTitle.setText(fe[0]);
-                nextTitle.setText(fe[1] == null ? "" : "A seguir: " + fe[1]);
+                SimpleDateFormat f = new SimpleDateFormat("HH:mm", new Locale("pt", "BR"));
+                nowTitle.setText(e[0]);
                 try {
-                    long s = Long.parseLong(fe[2]) * 1000, en = Long.parseLong(fe[3]) * 1000;
-                    SimpleDateFormat f = new SimpleDateFormat("HH:mm", new Locale("pt", "BR"));
-                    nowTime.setText(f.format(new Date(s)) + " – " + f.format(new Date(en)));
-                    nowBar.set((System.currentTimeMillis() - s) / (float) Math.max(1, en - s));
+                    long st = Long.parseLong(e[2]), en = Long.parseLong(e[3]);
+                    nowTime.setText(f.format(new Date(st)) + " – " + f.format(new Date(en)));
+                    nowBar.set((System.currentTimeMillis() - st) / (float) Math.max(1, en - st));
                     nowBar.setVisibility(View.VISIBLE);
                 } catch (Exception ignored) {
                     // sem horário
                 }
+                // Guia local: lista os próximos com horário; sem ele, só o "a seguir" do Xtream.
+                StringBuilder sb = new StringBuilder();
+                for (String[] p : later) {
+                    if (Long.parseLong(p[1]) <= System.currentTimeMillis()) continue;
+                    if (sb.length() > 0) sb.append('\n');
+                    sb.append(f.format(new Date(Long.parseLong(p[1])))).append("   ").append(p[0]);
+                }
+                if (sb.length() > 0) nextTitle.setText("A SEGUIR\n" + sb);
+                else nextTitle.setText(e[1] == null ? "" : "A seguir: " + e[1]);
             });
         });
         chans.postDelayed(epgTask, 450);
@@ -432,13 +439,20 @@ public final class LiveScreen implements Screen {
             LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(Theme.dp(62), Theme.dp(38));
             bl.leftMargin = Theme.dp(12);
             row.addView(box, bl);
+            LinearLayout texts = new LinearLayout(ctx);
+            texts.setOrientation(LinearLayout.VERTICAL);
             TextView name = Theme.text(ctx, "", Theme.T_BODY + 1, Theme.TEXT, Theme.SEMI);
+            texts.addView(name);
+            TextView now = Theme.text(ctx, "", Theme.T_MICRO + 0.5f, Theme.TEXT3, Theme.MED);
+            LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(-1, -2);
+            wl.topMargin = Theme.dp(2);
+            texts.addView(now, wl);
             LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(0, -2, 1f);
             nl.leftMargin = Theme.dp(14);
-            row.addView(name, nl);
+            row.addView(texts, nl);
             TextView star = Theme.text(ctx, "★", Theme.T_BODY, 0xFFFFD60A, Theme.BOLD);
             row.addView(star);
-            row.setTag(new View[] {num, logo, name, star});
+            row.setTag(new View[] {num, logo, name, star, now});
             return row;
         }
 
@@ -450,6 +464,9 @@ public final class LiveScreen implements Screen {
             Images.load((ImageView) h[1], cu.getString(Db.C_LOGO), Theme.dp(52), Theme.dp(30));
             ((TextView) h[2]).setText(cu.getString(Db.C_NAME));
             h[3].setVisibility(favs.contains(cu.getString(Db.C_KEY)) ? View.VISIBLE : View.GONE);
+            String now = cu.getColumnCount() > Db.C_NOW ? cu.getString(Db.C_NOW) : null;
+            ((TextView) h[4]).setText(now == null ? "" : now);
+            h[4].setVisibility(now == null ? View.GONE : View.VISIBLE);
         }
     }
 
@@ -478,6 +495,25 @@ public final class LiveScreen implements Screen {
 
     @Override
     public void onCatalogChanged() { load(); }
+
+    @Override
+    public void onGuideChanged() {
+        if (!loaded) return;
+        final String cid = currentCid;
+        Bg.run(() -> {
+            Cursor cu = Db.get(c).liveItems(cid);
+            cu.getCount();
+            Bg.ui(() -> {
+                if (!cid.equals(currentCid)) {
+                    cu.close();
+                    return;
+                }
+                Cursor old = chanAdapter.swapCursor(cu);
+                if (old != null) old.close();
+                showInfo(chans.getSelectedItemPosition());
+            });
+        });
+    }
 
     @Override
     public void onSyncProgress(String status, boolean running) {

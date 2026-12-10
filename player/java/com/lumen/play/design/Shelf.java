@@ -18,6 +18,7 @@ import java.util.ArrayList;
  */
 public final class Shelf extends LinearLayout {
     public final LinearLayout row;
+    private final TextView h;
     private final Scroller scroller;
     private View last;
 
@@ -27,7 +28,7 @@ public final class Shelf extends LinearLayout {
         setClipChildren(false);
         setClipToPadding(false);
 
-        TextView h = Theme.text(c, title, Theme.T_TITLE, 0xEBFFFFFF, Theme.SEMI);
+        h = Theme.text(c, title, Theme.T_TITLE, 0xEBFFFFFF, Theme.SEMI);
         h.setPadding(Theme.dp(Theme.EDGE), 0, Theme.dp(Theme.EDGE), 0);
         addView(h);
 
@@ -55,6 +56,12 @@ public final class Shelf extends LinearLayout {
         scroller.addView(row, new ViewGroup.LayoutParams(-2, -2));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         addView(scroller, lp);
+    }
+
+    /** Margem lateral (padrão: {@link Theme#EDGE}), para fileiras dentro de painéis. */
+    public void setInset(int dp) {
+        h.setPadding(Theme.dp(dp), 0, Theme.dp(dp), 0);
+        scroller.setPadding(Theme.dp(dp), scroller.getPaddingTop(), Theme.dp(dp), scroller.getPaddingBottom());
     }
 
     public void add(Cards.Slot s) {
