@@ -65,11 +65,11 @@ final class ContinueRepo {
         readWatchNext(c, WATCH_NEXT_URI, out);
         MediaHistory.poll(c);
         for (Item m : MediaHistory.load(c)) {
+            // O Holos TV é a fonte da verdade dos próprios itens (provider): a sessão de mídia dele nunca entra.
+            if (HOLOS_PKG.equals(m.pkg)) continue;
             boolean dup = false;
             for (Item it : out) {
                 if (it.pkg.equals(m.pkg) && it.title.equals(m.title)) dup = true;
-                // O Holos TV já entrega o filme/episódio com pôster: a sessão de mídia dele seria repetida.
-                if (HOLOS_PKG.equals(m.pkg) && HOLOS_PKG.equals(it.pkg)) dup = true;
             }
             if (!dup) out.add(m);
         }
