@@ -61,7 +61,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
     private TextView contTitle;
     private Rows.Rail contRail, dockRail;
     private Rows.FocusRow contRow, dockRow;
-    private LinearLayout peekRow, heroText;
+    private LinearLayout heroText;
     private ImageView hero;
     private TextView heroTitle, heroSub;
     private List<ContinueRepo.Item> contItems = new ArrayList<>();
@@ -158,8 +158,8 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
             // Botão Home na tela inicial: volta ao começo das fileiras.
             contRail.smoothScrollTo(0, 0);
             dockRail.smoothScrollTo(0, 0);
-            View first = contRail.getVisibility() == View.VISIBLE && contRow.getChildCount() > 0
-                    ? contRow.getChildAt(0) : dockRow.getChildAt(0);
+            View first = dockRow.getChildCount() > 0 ? dockRow.getChildAt(0)
+                    : contRail.getVisibility() == View.VISIBLE ? contRow.getChildAt(0) : null;
             if (first != null) first.requestFocus();
         }
     }
@@ -237,17 +237,6 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         home.setClipChildren(false);
         home.setClipToPadding(false);
 
-        contTitle = Ui.text(this, "Continue Assistindo", 15, Ui.TEXT2, Ui.SEMI);
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(WRAP, WRAP);
-        tp.setMarginStart(Ui.dp(MARGIN));
-        home.addView(contTitle, tp);
-
-        contRow = new Rows.FocusRow(this, MARGIN);
-        contRow.setPadding(Ui.dp(MARGIN), Ui.dp(14), Ui.dp(MARGIN), Ui.dp(18));
-        contRail = new Rows.Rail(this);
-        contRail.addView(contRow);
-        home.addView(contRail, new LinearLayout.LayoutParams(MATCH, WRAP));
-
         // Prateleira translúcida com os apps favoritos (Dock).
         FrameLayout shelf = new FrameLayout(this);
         shelf.setClipChildren(false);
@@ -265,15 +254,18 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         sp.setMargins(Ui.dp(MARGIN - SHELF_IN), 0, Ui.dp(MARGIN - SHELF_IN), 0);
         home.addView(shelf, sp);
 
-        // Prévia da próxima fileira de apps (só a borda de cima aparece; ↓ abre a gaveta).
-        peekRow = new LinearLayout(this);
-        peekRow.setOrientation(LinearLayout.HORIZONTAL);
-        peekRow.setAlpha(0.6f);
-        peekRow.setFocusable(false);
-        peekRow.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        peekRow.setGravity(Gravity.CENTER_HORIZONTAL);
-        peekRow.setPadding(0, Ui.dp(18), 0, 0);
-        home.addView(peekRow, new LinearLayout.LayoutParams(MATCH, Ui.dp(44)));
+        // Continue Assistindo abaixo da prateleira (↓ na prateleira entra nele; ↓ nele abre a gaveta).
+        contTitle = Ui.text(this, "Continue Assistindo", 15, Ui.TEXT2, Ui.SEMI);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(WRAP, WRAP);
+        tp.setMarginStart(Ui.dp(MARGIN));
+        tp.topMargin = Ui.dp(20);
+        home.addView(contTitle, tp);
+
+        contRow = new Rows.FocusRow(this, MARGIN);
+        contRow.setPadding(Ui.dp(MARGIN), Ui.dp(14), Ui.dp(MARGIN), Ui.dp(28));
+        contRail = new Rows.Rail(this);
+        contRail.addView(contRow);
+        home.addView(contRail, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         root.addView(home, new FrameLayout.LayoutParams(MATCH, MATCH));
     }
@@ -328,8 +320,9 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
 
     private void initialFocus() {
         if (root.findFocus() != null) return;
-        if (contRail.getVisibility() == View.VISIBLE && contRow.getChildCount() > 0) contRow.getChildAt(0).requestFocus();
-        else if (dockRow.getChildCount() > 0) dockRow.getChildAt(0).requestFocus();
+        // A tela inicial começa na prateleira; o Continue Assistindo fica logo abaixo.
+        if (dockRow.getChildCount() > 0) dockRow.getChildAt(0).requestFocus();
+        else if (contRail.getVisibility() == View.VISIBLE && contRow.getChildCount() > 0) contRow.getChildAt(0).requestFocus();
     }
 
     /** Porta HDMI do PlayStation usada como palpite até o usuário escolher outra nos Ajustes. */
@@ -493,6 +486,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         card.setOnFocusChangeListener((v, f) -> {
             if (f) heroForItem(it);
         });
+        card.setOnKeyListener(contKeys);
         if (app != null) {
             card.setOnLongClickListener(v -> {
                 showSheet(app.label, new String[]{"Abrir " + app.label, "Informações do app"}, i -> {
@@ -552,7 +546,6 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
             }
         }
         // Gaveta (↓) e Ajustes (1º item da gaveta) não ficam mais na prateleira.
-        buildPeek();
 
         if (had || focusToken != null && root.findFocus() == null) {
             View target = null;
@@ -565,23 +558,16 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         }
     }
 
-    private void buildPeek() {
-        peekRow.removeAllViews();
-        List<String> favs = prefs.favorites();
-        Set<String> hidden = prefs.hidden();
-        int n = 0;
-        for (AppRepo.App a : AppRepo.all()) {
-            if (n >= gridColumns()) break;
-            if (favs.contains(a.pkg) || hidden.contains(a.pkg)) continue;
-            FocusCard c = appCard(a, DW, DH);
-            c.setFocusable(false);
-            c.setClickable(false);
-            peekRow.addView(c, gridSlot());
-            n++;
-        }
-    }
-
     private final View.OnKeyListener dockKeys = (v, code, e) -> {
+        if (code == KeyEvent.KEYCODE_DPAD_DOWN && e.getAction() == KeyEvent.ACTION_DOWN) {
+            if (contRail.getVisibility() == View.VISIBLE && contRow.getChildCount() > 0) return false; // desce para o Continue Assistindo
+            openDrawer();
+            return true;
+        }
+        return false;
+    };
+
+    private final View.OnKeyListener contKeys = (v, code, e) -> {
         if (code == KeyEvent.KEYCODE_DPAD_DOWN && e.getAction() == KeyEvent.ACTION_DOWN) {
             openDrawer();
             return true;
@@ -626,12 +612,6 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         lp.setMarginStart(Ui.dp(GAP / 2f));
         lp.setMarginEnd(Ui.dp(GAP / 2f));
         return lp;
-    }
-
-    /** Quantas colunas da grade cabem na largura útil da tela. */
-    private int gridColumns() {
-        float wDp = getResources().getDisplayMetrics().widthPixels / Ui.density;
-        return Math.max(1, (int) ((wDp - 2 * MARGIN) / (DW + GAP)));
     }
 
     private FocusCard appCard(AppRepo.App a, int w, int h) {
