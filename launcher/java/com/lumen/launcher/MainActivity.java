@@ -389,10 +389,17 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         Bg.run(() -> {
             List<ContinueRepo.Item> items = ContinueRepo.load(app, iptv);
             ContinueRepo.Item playing = MediaHistory.nowPlaying(app);
+            // O app que está em "Tocando agora" só vai para o Continue Assistindo quando a sessão dele terminar.
+            if (playing != null) {
+                List<ContinueRepo.Item> rest = new ArrayList<>();
+                for (ContinueRepo.Item it : items) if (!playing.pkg.equals(it.pkg)) rest.add(it);
+                items = rest;
+            }
+            final List<ContinueRepo.Item> shown = items;
             Bg.ui(() -> {
                 if (isDestroyed()) return;
                 bindNowPlaying(playing);
-                bindContinue(items);
+                bindContinue(shown);
             });
         });
     }
