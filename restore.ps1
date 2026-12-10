@@ -44,6 +44,21 @@ if ($origHome -match '/' -and $origHome -notmatch [regex]::Escape($Pkg)) {
     Invoke-Tv cmd package set-home-activity --user 0 $origHome | Out-Host
 }
 
+# Animacoes do sistema (alteradas por scripts\04-turbo.ps1): volta aos valores do backup mais antigo.
+foreach ($d in $dirs) {
+    $sf = Join-Path $d.FullName 'settings-global.txt'
+    if (-not (Test-Path $sf)) { continue }
+    foreach ($k in @('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale')) {
+        $line = Get-Content $sf | Where-Object { $_ -match "^$k=" } | Select-Object -First 1
+        if ($line) {
+            $v = ($line -split '=', 2)[1].Trim()
+            Write-Host "Animacao: $k = $v"
+            Invoke-Tv settings put global $k $v | Out-Null
+        }
+    }
+    break
+}
+
 if ($RemoveLauncher) {
     Write-Host 'Desinstalando o Lumen...'
     & $Adb -s $Serial uninstall $Pkg | Out-Host

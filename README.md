@@ -82,6 +82,7 @@ scripts\setup-toolchain.ps1  JDK 17 + Android SDK mínimos
 scripts\01-backup.ps1      PASSO 1
 scripts\02-install.ps1     PASSO 2
 scripts\03-freeze.ps1      PASSO 3 (opcional)
+scripts\04-turbo.ps1       PASSO 4 (opcional): congela fundo/telemetria e acelera animações (-SoVer só mostra)
 scripts\set-wallpaper.ps1  envia uma imagem do PC como papel de parede
 launcher\                  código-fonte (manifesto, recursos, Java)
 keystore\lumen.jks         criada no 1º build — guarde: atualizações precisam da mesma chave
