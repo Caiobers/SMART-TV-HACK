@@ -251,8 +251,11 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         shelf.setClipToPadding(false);
         shelf.setBackground(Ui.glass(0x4D1C1C22, 0x1FFFFFFF, 30));
         dockRow = new Rows.FocusRow(this, SHELF_IN);
-        dockRow.setPadding(Ui.dp(SHELF_IN), Ui.dp(20), Ui.dp(SHELF_IN), Ui.dp(4));
+        dockRow.setGravity(Gravity.CENTER_HORIZONTAL);
+        // Mesmo respiro em cima e embaixo; o nome do app em foco aparece no respiro de baixo.
+        dockRow.setPadding(Ui.dp(SHELF_IN), Ui.dp(30), Ui.dp(SHELF_IN), Ui.dp(30));
         dockRail = new Rows.Rail(this);
+        dockRail.setFillViewport(true);
         dockRail.addView(dockRow);
         shelf.addView(dockRail, new FrameLayout.LayoutParams(MATCH, WRAP));
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(MATCH, WRAP);
@@ -265,7 +268,8 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         peekRow.setAlpha(0.6f);
         peekRow.setFocusable(false);
         peekRow.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
-        peekRow.setPadding(Ui.dp(MARGIN + 12), Ui.dp(18), 0, 0);
+        peekRow.setGravity(Gravity.CENTER_HORIZONTAL);
+        peekRow.setPadding(0, Ui.dp(18), 0, 0);
         home.addView(peekRow, new LinearLayout.LayoutParams(MATCH, Ui.dp(44)));
 
         root.addView(home, new FrameLayout.LayoutParams(MATCH, MATCH));
@@ -559,14 +563,12 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         Set<String> hidden = prefs.hidden();
         int n = 0;
         for (AppRepo.App a : AppRepo.all()) {
-            if (n >= 7) break;
+            if (n >= gridColumns()) break;
             if (favs.contains(a.pkg) || hidden.contains(a.pkg)) continue;
             FocusCard c = appCard(a, DW, DH);
             c.setFocusable(false);
             c.setClickable(false);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(DW), Ui.dp(DH));
-            lp.setMarginEnd(Ui.dp(GAP + 12));
-            peekRow.addView(c, lp);
+            peekRow.addView(c, gridSlot());
             n++;
         }
     }
@@ -580,18 +582,19 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
     };
 
     private View tile(FocusCard card, String label, String token, boolean menu) {
-        LinearLayout w = new LinearLayout(this);
-        w.setOrientation(LinearLayout.VERTICAL);
-        w.setGravity(Gravity.CENTER_HORIZONTAL);
+        // O nome fica fora da área do tile (desenhado abaixo dele), assim o card fica centrado na prateleira.
+        int cw = Ui.dp(DW), ch = Ui.dp(DH);
+        FrameLayout w = new FrameLayout(this);
         w.setClipChildren(false);
+        w.setClipToPadding(false);
         w.setTag(token);
-        w.addView(card);
+        w.addView(card, new FrameLayout.LayoutParams(cw, ch));
         TextView t = Ui.text(this, label, 14, Ui.WHITE, Ui.MED);
         t.setGravity(Gravity.CENTER);
         t.setAlpha(0f);
         t.setTranslationY(-Ui.dp(4));
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(card.getLayoutParams().width + Ui.dp(24), WRAP);
-        tp.topMargin = Ui.dp(14);
+        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(cw + Ui.dp(40), WRAP, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        tp.topMargin = ch + Ui.dp(14);
         w.addView(t, tp);
         card.setOnFocusChangeListener((v, f) -> {
             t.animate().alpha(f ? 1f : 0f).translationY(f ? 0f : -Ui.dp(4))
@@ -605,10 +608,22 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
                 return true;
             });
         }
-        LinearLayout.LayoutParams wp = new LinearLayout.LayoutParams(WRAP, WRAP);
-        wp.setMarginEnd(Ui.dp(GAP - 12));
-        w.setLayoutParams(wp);
+        w.setLayoutParams(gridSlot());
         return w;
+    }
+
+    /** Mesma grade para a prateleira e a prévia: tiles DW x DH com GAP/2 de cada lado. */
+    private LinearLayout.LayoutParams gridSlot() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(DW), Ui.dp(DH));
+        lp.setMarginStart(Ui.dp(GAP / 2f));
+        lp.setMarginEnd(Ui.dp(GAP / 2f));
+        return lp;
+    }
+
+    /** Quantas colunas da grade cabem na largura útil da tela. */
+    private int gridColumns() {
+        float wDp = getResources().getDisplayMetrics().widthPixels / Ui.density;
+        return Math.max(1, (int) ((wDp - 2 * MARGIN) / (DW + GAP)));
     }
 
     private FocusCard appCard(AppRepo.App a, int w, int h) {
