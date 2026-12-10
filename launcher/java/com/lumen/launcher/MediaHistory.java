@@ -77,22 +77,32 @@ final class MediaHistory {
             }
             hist.add(0, e);
         }
-        // No máximo PER_APP itens por app (o Spotify troca de faixa o tempo todo) e MAX no total.
-        Map<String, Integer> count = new HashMap<>();
-        List<Entry> keep = new ArrayList<>();
-        for (Entry h : hist) {
-            int n = count.containsKey(h.pkg) ? count.get(h.pkg) : 0;
-            if (n >= PER_APP || keep.size() >= MAX) continue;
-            count.put(h.pkg, n + 1);
-            keep.add(h);
-        }
+        List<Entry> keep = trim(hist);
         write(c, keep);
         fetchArtLater(c.getApplicationContext());
     }
 
+    /** Música: só a última faixa ouvida. Vídeo: até PER_APP itens por app. MAX no total. */
+    private static List<Entry> trim(List<Entry> hist) {
+        Map<String, Integer> count = new HashMap<>();
+        List<Entry> keep = new ArrayList<>();
+        for (Entry h : hist) {
+            int n = count.containsKey(h.pkg) ? count.get(h.pkg) : 0;
+            int limit = isMusic(h.pkg) ? 1 : PER_APP;
+            if (n >= limit || keep.size() >= MAX) continue;
+            count.put(h.pkg, n + 1);
+            keep.add(h);
+        }
+        return keep;
+    }
+
+    static boolean isMusic(String pkg) {
+        return pkg.contains("spotify") || pkg.contains("music") || pkg.contains("deezer");
+    }
+
     static synchronized List<ContinueRepo.Item> load(Context c) {
         List<ContinueRepo.Item> out = new ArrayList<>();
-        for (Entry e : read(c)) {
+        for (Entry e : trim(read(c))) {
             AppRepo.App a = AppRepo.get(e.pkg);
             if (a == null) continue; // app desinstalado
             ContinueRepo.Item it = new ContinueRepo.Item();
