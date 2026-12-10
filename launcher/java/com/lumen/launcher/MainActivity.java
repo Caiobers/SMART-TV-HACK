@@ -61,9 +61,8 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
     private TextView contTitle;
     private Rows.Rail contRail, dockRail;
     private Rows.FocusRow contRow, dockRow;
-    private LinearLayout heroText;
-    private ImageView hero;
-    private TextView heroTitle, heroSub;
+    private LinearLayout heroText, contSection;
+    private TextView heroTitle;
     private List<ContinueRepo.Item> contItems = new ArrayList<>();
     private TopBar bar;
     private View focusBeforeDrawer, focusBeforeSheet;
@@ -154,13 +153,12 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
                 && (intent.getFlags() & Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT) == 0;
         closeSheet();
         if (drawerOpen) closeDrawer();
+        // Botão Home: a tela inicial volta a mostrar só a prateleira.
+        hideContinue(!alreadyHome);
         if (alreadyHome) {
-            // Botão Home na tela inicial: volta ao começo das fileiras.
             contRail.smoothScrollTo(0, 0);
             dockRail.smoothScrollTo(0, 0);
-            View first = dockRow.getChildCount() > 0 ? dockRow.getChildAt(0)
-                    : contRail.getVisibility() == View.VISIBLE ? contRow.getChildAt(0) : null;
-            if (first != null) first.requestFocus();
+            if (dockRow.getChildCount() > 0) dockRow.getChildAt(0).requestFocus();
         }
     }
 
@@ -207,32 +205,18 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
     // ------------------------------------------------------------------ tela inicial
 
     private void buildHome() {
-        // "Top Shelf": imagem em tela cheia do conteúdo em foco, atrás de tudo (sobre o papel de parede).
-        hero = new ImageView(this);
-        hero.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        hero.setAlpha(0f);
-        root.addView(hero, new FrameLayout.LayoutParams(MATCH, MATCH));
-        // Degradê: a capa aparece limpa no alto e escurece para baixo, preservando a leitura da prateleira.
+        // Sombra leve no alto para o nome do app em destaque e o relógio.
         View topShade = new View(this);
         topShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x99000000, 0x00000000}));
+                new int[]{0x80000000, 0x00000000}));
         int sh = getResources().getDisplayMetrics().heightPixels;
         root.addView(topShade, new FrameLayout.LayoutParams(MATCH, (int) (sh * 0.30f), Gravity.TOP));
-        View bottomShade = new View(this);
-        bottomShade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x00000000, 0x8C000000, 0xD9000000, 0xF2000000, 0xF7000000}));
-        root.addView(bottomShade, new FrameLayout.LayoutParams(MATCH, (int) (sh * 0.72f), Gravity.BOTTOM));
 
         heroText = new LinearLayout(this);
         heroText.setOrientation(LinearLayout.VERTICAL);
         heroTitle = Ui.text(this, "", 34, Ui.WHITE, Ui.BOLD);
         heroTitle.setShadowLayer(Ui.dp(12), 0, Ui.dp(2), 0x99000000);
         heroText.addView(heroTitle);
-        heroSub = Ui.text(this, "", 16, Ui.TEXT2, Ui.MED);
-        heroSub.setShadowLayer(Ui.dp(8), 0, Ui.dp(1), 0x99000000);
-        LinearLayout.LayoutParams hs = new LinearLayout.LayoutParams(WRAP, WRAP);
-        hs.topMargin = Ui.dp(6);
-        heroText.addView(heroSub, hs);
         FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(Ui.dp(560), WRAP, Gravity.TOP | Gravity.START);
         hp.setMargins(Ui.dp(MARGIN), Ui.dp(56), 0, 0);
         root.addView(heroText, hp);
@@ -242,6 +226,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         home.setGravity(Gravity.BOTTOM);
         home.setClipChildren(false);
         home.setClipToPadding(false);
+        home.setPadding(0, 0, 0, Ui.dp(40));
 
         // Prateleira translúcida com os apps favoritos (Dock).
         FrameLayout shelf = new FrameLayout(this);
@@ -260,68 +245,88 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         sp.setMargins(Ui.dp(MARGIN - SHELF_IN), 0, Ui.dp(MARGIN - SHELF_IN), 0);
         home.addView(shelf, sp);
 
-        // Continue Assistindo abaixo da prateleira (↓ na prateleira entra nele; ↓ nele abre a gaveta).
+        // Continue Assistindo: escondido abaixo da tela; ↓ na prateleira revela, ↑ esconde, ↓ de novo abre a gaveta.
+        contSection = new LinearLayout(this);
+        contSection.setOrientation(LinearLayout.VERTICAL);
+        contSection.setClipChildren(false);
+        contSection.setClipToPadding(false);
         contTitle = Ui.text(this, "Continue Assistindo", 15, Ui.TEXT2, Ui.SEMI);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(WRAP, WRAP);
         tp.setMarginStart(Ui.dp(MARGIN));
-        tp.topMargin = Ui.dp(20);
-        home.addView(contTitle, tp);
-
+        tp.topMargin = Ui.dp(22);
+        contSection.addView(contTitle, tp);
         contRow = new Rows.FocusRow(this, MARGIN);
-        contRow.setPadding(Ui.dp(MARGIN), Ui.dp(14), Ui.dp(MARGIN), Ui.dp(28));
+        contRow.setPadding(Ui.dp(MARGIN), Ui.dp(14), Ui.dp(MARGIN), Ui.dp(14));
         contRail = new Rows.Rail(this);
         contRail.addView(contRow);
-        home.addView(contRail, new LinearLayout.LayoutParams(MATCH, WRAP));
+        contSection.addView(contRail, new LinearLayout.LayoutParams(MATCH, WRAP));
+        home.addView(contSection, new LinearLayout.LayoutParams(MATCH, WRAP));
+        contSection.setAlpha(0f);
+        contSection.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        contSection.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (!contShown && b - t != ob - ot) home.setTranslationY(b - t);
+        });
 
         root.addView(home, new FrameLayout.LayoutParams(MATCH, MATCH));
     }
 
-    // ------------------------------------------------------------------ Top Shelf (fundo em destaque)
+    // ------------------------------------------------------------------ Continue Assistindo (abaixo da prateleira)
 
-    private String heroUri;
+    private boolean contShown;
 
-    private void setHero(String uri, String title, String sub) {
-        String t = title == null ? "" : title, st = sub == null ? "" : sub;
-        if (!t.contentEquals(heroTitle.getText()) || !st.contentEquals(heroSub.getText())) {
-            heroText.animate().cancel();
-            heroText.animate().alpha(0f).setDuration(90).setInterpolator(Ui.OUT).withEndAction(() -> {
-                heroTitle.setText(t);
-                heroSub.setText(st);
-                heroSub.setVisibility(st.isEmpty() ? View.GONE : View.VISIBLE);
-                heroText.animate().alpha(1f).setDuration(Ui.DUR).setInterpolator(Ui.OUT).start();
-            }).start();
+    private boolean hasContinue() {
+        return prefs.showContinue() && contRow.getChildCount() > 0;
+    }
+
+    private void showContinue() {
+        if (!hasContinue()) {
+            openDrawer();
+            return;
         }
-        if (uri == null ? heroUri == null : uri.equals(heroUri)) return;
-        heroUri = uri;
-        hero.animate().cancel();
-        hero.animate().alpha(0f).setDuration(140).setInterpolator(Ui.OUT).withEndAction(() -> {
-            if (uri == null || !uri.equals(heroUri)) return;
-            hero.setImageDrawable(null);
-            hero.setAlpha(1f);
-            int w = Math.max(1, root.getWidth() / 2), h = Math.max(1, root.getHeight() / 2);
-            Images.load(this, uri, hero, w, h);
+        contShown = true;
+        contSection.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        home.animate().translationY(0f).setDuration(280).setInterpolator(Ui.OUT).start();
+        contSection.animate().alpha(1f).setDuration(260).setInterpolator(Ui.OUT).start();
+        setHero(null);
+        View target = null;
+        ArrayList<View> fs = contRow.getFocusables(View.FOCUS_DOWN);
+        if (!fs.isEmpty()) target = fs.get(0);
+        if (target != null) target.requestFocus();
+    }
+
+    private void hideContinue(boolean focusDock) {
+        if (contShown) {
+            contShown = false;
+            home.animate().translationY(contSection.getHeight()).setDuration(260).setInterpolator(Ui.OUT).start();
+            contSection.animate().alpha(0f).setDuration(200).setInterpolator(Ui.OUT).start();
+        }
+        if (focusDock) {
+            ArrayList<View> fs = new ArrayList<>();
+            dockRow.addFocusables(fs, View.FOCUS_UP);
+            if (!fs.isEmpty()) fs.get(0).requestFocus();
+        }
+        contSection.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+    }
+
+    // ------------------------------------------------------------------ destaque no alto (nome do app)
+
+    private void setHero(String title) {
+        String t = title == null ? "" : title;
+        if (t.contentEquals(heroTitle.getText())) return;
+        heroText.animate().cancel();
+        heroText.animate().alpha(0f).setDuration(90).setInterpolator(Ui.OUT).withEndAction(() -> {
+            heroTitle.setText(t);
+            heroText.animate().alpha(1f).setDuration(Ui.DUR).setInterpolator(Ui.OUT).start();
         }).start();
-    }
-
-    private ContinueRepo.Item itemFor(String pkg) {
-        if (pkg == null) return null;
-        for (ContinueRepo.Item it : contItems) if (pkg.equals(it.pkg) && it.kind != ContinueRepo.IPTV) return it;
-        return null;
-    }
-
-    private void heroForItem(ContinueRepo.Item it) {
-        setHero(it.image, it.title, it.subtitle);
     }
 
     private void heroForToken(String token) {
         if (Prefs.PS_TOKEN.equals(token)) {
-            String in = prefs.hdmiInput();
-            setHero(null, "PlayStation", in == null ? "Escolha a entrada HDMI" : TvInputs.label(this, in));
+            setHero("PlayStation");
             return;
         }
-        ContinueRepo.Item it = itemFor(token);
-        if (it != null) heroForItem(it);
-        else setHero(null, null, null);
+        AppRepo.App a = AppRepo.get(token);
+        setHero(a == null ? null : a.label);
     }
 
     private void initialFocus() {
@@ -385,11 +390,6 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         for (ContinueRepo.Item it : items) sig.append(it.key()).append('\n');
         contItems = items;
         boolean empty = items.isEmpty();
-        if (root.findFocus() == null || contRow.hasFocus() && empty) {
-            ContinueRepo.Item first = null;
-            for (ContinueRepo.Item it : items) if (it.image != null) { first = it; break; }
-            if (first != null) heroForItem(first);
-        }
         contTitle.setVisibility(empty ? View.GONE : View.VISIBLE);
         contRail.setVisibility(empty ? View.GONE : View.VISIBLE);
         if (sig.toString().equals(contSignature)) return; // nada mudou: evita piscar
@@ -408,7 +408,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         if (had) {
             if (target == null && contRow.getChildCount() > 0) target = contRow.getChildAt(0);
             if (target != null) target.requestFocus();
-            else if (dockRow.getChildCount() > 0) dockRow.getChildAt(0).requestFocus();
+            else hideContinue(true);
         }
         initialFocus();
     }
@@ -489,9 +489,6 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         }
 
         card.setOnClickListener(v -> openItem(it, v));
-        card.setOnFocusChangeListener((v, f) -> {
-            if (f) heroForItem(it);
-        });
         card.setOnKeyListener(contKeys);
         if (app != null) {
             card.setOnLongClickListener(v -> {
@@ -566,16 +563,20 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
 
     private final View.OnKeyListener dockKeys = (v, code, e) -> {
         if (code == KeyEvent.KEYCODE_DPAD_DOWN && e.getAction() == KeyEvent.ACTION_DOWN) {
-            if (contRail.getVisibility() == View.VISIBLE && contRow.getChildCount() > 0) return false; // desce para o Continue Assistindo
-            openDrawer();
+            showContinue(); // 1ª descida: Continue Assistindo (ou a gaveta, se ele estiver vazio)
             return true;
         }
         return false;
     };
 
     private final View.OnKeyListener contKeys = (v, code, e) -> {
-        if (code == KeyEvent.KEYCODE_DPAD_DOWN && e.getAction() == KeyEvent.ACTION_DOWN) {
-            openDrawer();
+        if (e.getAction() != KeyEvent.ACTION_DOWN) return false;
+        if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+            openDrawer(); // 2ª descida: gaveta de apps
+            return true;
+        }
+        if (code == KeyEvent.KEYCODE_DPAD_UP) {
+            hideContinue(true);
             return true;
         }
         return false;
