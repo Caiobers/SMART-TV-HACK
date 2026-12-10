@@ -1,5 +1,8 @@
 # Lumen — launcher minimalista estilo tvOS para Android TV
 
+> **Novo: Lumen Play**, player IPTV estilo Apple TV na pasta [`player/`](player/README.md).
+> Compile e instale com `.\atualizar-player.ps1` (usa as mesmas ferramentas do launcher).
+
 Launcher em Java puro sobre o framework Android (sem AndroidX, Compose, Leanback ou qualquer biblioteca), compilado sem Gradle.
 Resultado esperado: APK bem abaixo de 2 MB, poucos MB de RAM, nenhum serviço em segundo plano.
 

@@ -1,0 +1,120 @@
+package com.lumen.play.design;
+
+import android.animation.ArgbEvaluator;
+import android.content.Context;
+import android.content.res.AssetManager;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.animation.Interpolator;
+import android.view.animation.PathInterpolator;
+import android.widget.TextView;
+
+/**
+ * Design system do Lumen Play ("Apple TV + Liquid Glass" escuro). Todos os tokens moram aqui;
+ * as telas nunca usam cor, tamanho ou curva soltos. A documentação está em player/DESIGN.md.
+ */
+public final class Theme {
+    private Theme() {}
+
+    // ---------- Cores ----------
+    /** Fundo base: preto-carvão profundo. */
+    public static final int BG = 0xFF0A0A0C, BG_RAISED = 0xFF121216;
+    /** Texto: primário, secundário e terciário (alto contraste para leitura a 3 m). */
+    public static final int TEXT = 0xFFFFFFFF, TEXT2 = 0xB8FFFFFF, TEXT3 = 0x7AFFFFFF;
+    /** Vidro: preenchimento e borda especular de 1px (rgba(255,255,255,.12)), normal e em foco. */
+    public static final int GLASS = 0x2E1E1E24, GLASS_STRONG = 0xB3141418, GLASS_FOCUS = 0x33FFFFFF;
+    public static final int RIM = 0x1FFFFFFF, RIM_FOCUS = 0xA6FFFFFF;
+    /** Superfície de card sem arte (logos de canais). */
+    public static final int CARD = 0xFF1C1C21, CARD_FOCUS = 0xFF2A2A31;
+    /** Ação primária em foco: branco sólido com texto escuro (padrão tvOS). */
+    public static final int ON_LIGHT = 0xFF0A0A0C;
+    public static final int LIVE = 0xFFFF453A, PROGRESS = 0xFFFFFFFF, TRACK = 0x33FFFFFF;
+    public static final int SCRIM = 0xFF0A0A0C;
+
+    // ---------- Tipografia (sp) ----------
+    public static final float T_HERO = 46, T_LARGE = 30, T_TITLE = 21, T_HEADLINE = 17, T_BODY = 15, T_CAPTION = 12.5f, T_MICRO = 11;
+    public static Typeface REG, MED, SEMI, BOLD, HEAVY;
+
+    // ---------- Forma (dp) ----------
+    public static final float R_CARD = 16, R_POSTER = 14, R_PANEL = 24, R_PILL = 999;
+    public static final float GAP = 22, EDGE = 64;
+
+    // ---------- Movimento ----------
+    /** Mola com leve overshoot para ganhar foco. */
+    public static final Interpolator SPRING = new PathInterpolator(0.25f, 0.9f, 0.3f, 1.06f);
+    /** Ease-out suave (perder foco, transições de tela). */
+    public static final Interpolator OUT = new PathInterpolator(0.16f, 1f, 0.3f, 1f);
+    public static final int DUR = 240, DUR_FAST = 140, DUR_SLOW = 420;
+    public static final float SCALE_POSTER = 1.06f, SCALE_CARD = 1.05f, SCALE_PRESS = 0.97f;
+
+    public static float density = 2f;
+    private static final ArgbEvaluator ARGB = new ArgbEvaluator();
+
+    public static void init(Context c) {
+        density = c.getResources().getDisplayMetrics().density;
+        if (REG != null) return;
+        AssetManager am = c.getAssets();
+        // Coloque Inter-*.ttf em player/assets/fonts para usar a Inter; sem elas, a sans-serif do sistema.
+        REG = font(am, "Inter-Regular.ttf", "sans-serif", Typeface.NORMAL);
+        MED = font(am, "Inter-Medium.ttf", "sans-serif-medium", Typeface.NORMAL);
+        SEMI = font(am, "Inter-SemiBold.ttf", "sans-serif-medium", Typeface.NORMAL);
+        BOLD = font(am, "Inter-Bold.ttf", "sans-serif", Typeface.BOLD);
+        HEAVY = font(am, "Inter-ExtraBold.ttf", "sans-serif-black", Typeface.NORMAL);
+    }
+
+    private static Typeface font(AssetManager am, String file, String family, int style) {
+        try {
+            return Typeface.createFromAsset(am, "fonts/" + file);
+        } catch (RuntimeException e) {
+            return Typeface.create(family, style);
+        }
+    }
+
+    public static int dp(float v) { return Math.round(v * density); }
+
+    public static int hairline() { return Math.max(1, Math.round(density * 0.5f)); }
+
+    public static int lerp(int from, int to, float t) { return (Integer) ARGB.evaluate(t, from, to); }
+
+    public static int alpha(int color, float a) { return (Math.round(a * 255) << 24) | (color & 0xFFFFFF); }
+
+    public static TextView text(Context c, CharSequence s, float sp, int color, Typeface tf) {
+        TextView t = new TextView(c);
+        t.setText(s);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        t.setTextColor(color);
+        t.setTypeface(tf);
+        t.setIncludeFontPadding(false);
+        // Títulos grandes com espaçamento levemente negativo, como a SF Pro Display.
+        if (sp >= 28) t.setLetterSpacing(-0.025f);
+        else if (sp >= 17) t.setLetterSpacing(-0.012f);
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        return t;
+    }
+
+    /** Rótulo de seção em caixa alta com tracking aberto ("EM DESTAQUE"). */
+    public static TextView eyebrow(Context c, CharSequence s) {
+        TextView t = text(c, s.toString().toUpperCase(java.util.Locale.ROOT), T_MICRO, TEXT2, SEMI);
+        t.setLetterSpacing(0.14f);
+        return t;
+    }
+
+    public static GradientDrawable round(int color, float radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(radiusDp));
+        return g;
+    }
+
+    /** Vidro escuro: preenchimento translúcido + borda especular de 1px. */
+    public static GradientDrawable glass(int fill, int rim, float radiusDp) {
+        GradientDrawable g = round(fill, radiusDp);
+        g.setStroke(hairline(), rim);
+        return g;
+    }
+
+    public static GradientDrawable glass() { return glass(GLASS, RIM, R_PILL); }
+}

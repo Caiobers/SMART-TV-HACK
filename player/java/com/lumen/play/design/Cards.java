@@ -1,0 +1,187 @@
+package com.lumen.play.design;
+
+import android.content.Context;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import com.lumen.play.data.Media;
+
+/** Fábrica dos cards das fileiras: pôster 2:3, card 16:9 com progresso e card de canal com logotipo. */
+public final class Cards {
+    private Cards() {}
+
+    public static final int POSTER_W = 132, POSTER_H = 198;
+    public static final int WIDE_W = 248, WIDE_H = 140;
+    public static final int CHANNEL_W = 150, CHANNEL_H = 112;
+
+    /** Container vertical (card + legenda). O card focável fica em getChildAt(0). */
+    public static final class Slot extends LinearLayout {
+        public final FocusCard card;
+
+        Slot(Context c, FocusCard card) {
+            super(c);
+            this.card = card;
+            setOrientation(VERTICAL);
+            setClipChildren(false);
+            setClipToPadding(false);
+        }
+    }
+
+    // ---------- pôster 2:3 (filmes e séries) ----------
+
+    public static Slot poster(Context c, Media m) {
+        FocusCard card = new FocusCard(c, Theme.R_POSTER);
+        card.focusScale = Theme.SCALE_POSTER;
+        View art = new View(c);
+        art.setBackground(new Art(Art.POSTER, m.seed, m.title));
+        card.addView(art, new FrameLayout.LayoutParams(-1, -1));
+        card.setArt(art);
+        card.setContentDescription(m.title);
+
+        Slot s = new Slot(c, card);
+        s.addView(card, new LinearLayout.LayoutParams(Theme.dp(POSTER_W), Theme.dp(POSTER_H)));
+        // tvOS: o título aparece sob o pôster só quando ele está em foco.
+        TextView cap = Theme.text(c, m.title, Theme.T_CAPTION + 0.5f, Theme.TEXT, Theme.SEMI);
+        cap.setGravity(Gravity.CENTER_HORIZONTAL);
+        cap.setAlpha(0f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Theme.dp(POSTER_W), -2);
+        lp.topMargin = Theme.dp(16);
+        s.addView(cap, lp);
+        card.onFocus = (v, f) -> cap.animate().alpha(f ? 1f : 0f).translationY(f ? Theme.dp(3) : 0)
+                .setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
+        return s;
+    }
+
+    // ---------- 16:9 com barra de progresso (Continuar Assistindo) ----------
+
+    public static Slot wide(Context c, Media m) {
+        FocusCard card = new FocusCard(c, Theme.R_CARD);
+        View art = new View(c);
+        art.setBackground(new Art(Art.STILL, m.seed, null));
+        card.addView(art, new FrameLayout.LayoutParams(-1, -1));
+        card.setArt(art);
+
+        View shade = new View(c);
+        shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {0x00000000, 0x14000000, 0xD9000000}));
+        card.addView(shade, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout info = new LinearLayout(c);
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.setPadding(Theme.dp(14), 0, Theme.dp(14), Theme.dp(16));
+        TextView title = Theme.text(c, m.title, Theme.T_BODY, Theme.TEXT, Theme.BOLD);
+        info.addView(title);
+        if (m.subtitle != null) {
+            TextView sub = Theme.text(c, m.subtitle, Theme.T_MICRO + 0.5f, Theme.TEXT2, Theme.MED);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.topMargin = Theme.dp(4);
+            info.addView(sub, lp);
+        }
+        card.addView(info, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+
+        if (m.progress > 0) {
+            card.addView(progress(c, m.progress, 3), progressLp(14, 9));
+            TextView left = Theme.text(c, "faltam " + duration(m.remainingMin), Theme.T_MICRO, Theme.TEXT2, Theme.MED);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+            lp.setMargins(0, Theme.dp(10), Theme.dp(10), 0);
+            left.setPadding(Theme.dp(8), Theme.dp(4), Theme.dp(8), Theme.dp(4));
+            left.setBackground(Theme.glass(0x99101014, Theme.RIM, Theme.R_PILL));
+            card.addView(left, lp);
+        }
+        card.setContentDescription(m.title);
+
+        Slot s = new Slot(c, card);
+        s.addView(card, new LinearLayout.LayoutParams(Theme.dp(WIDE_W), Theme.dp(WIDE_H)));
+        return s;
+    }
+
+    // ---------- canal: logotipo sobre fundo limpo + programa atual ----------
+
+    public static Slot channel(Context c, Media m) {
+        FocusCard card = new FocusCard(c, Theme.R_CARD);
+        card.setFill(Theme.CARD, Theme.CARD_FOCUS);
+        View logo = new View(c);
+        logo.setBackground(new Art(Art.LOGO, m.seed, m.logo));
+        FrameLayout.LayoutParams llp = new FrameLayout.LayoutParams(-1, -1);
+        llp.setMargins(Theme.dp(10), Theme.dp(10), Theme.dp(10), Theme.dp(10));
+        card.addView(logo, llp);
+        card.setArt(logo);
+
+        TextView num = Theme.text(c, String.valueOf(m.number), Theme.T_MICRO, Theme.TEXT3, Theme.SEMI);
+        FrameLayout.LayoutParams nlp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+        nlp.setMargins(Theme.dp(10), Theme.dp(9), 0, 0);
+        card.addView(num, nlp);
+
+        View dot = new View(c);
+        dot.setBackground(Theme.round(Theme.LIVE, Theme.R_PILL));
+        FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(Theme.dp(7), Theme.dp(7), Gravity.TOP | Gravity.END);
+        dlp.setMargins(0, Theme.dp(11), Theme.dp(11), 0);
+        card.addView(dot, dlp);
+        card.addView(progress(c, m.nowProgress, 2), progressLp(12, 8));
+        card.setContentDescription(m.title);
+
+        Slot s = new Slot(c, card);
+        s.addView(card, new LinearLayout.LayoutParams(Theme.dp(CHANNEL_W), Theme.dp(CHANNEL_H)));
+        TextView now = Theme.text(c, m.nowTitle, Theme.T_CAPTION, Theme.TEXT, Theme.SEMI);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Theme.dp(CHANNEL_W), -2);
+        lp.topMargin = Theme.dp(12);
+        s.addView(now, lp);
+        TextView time = Theme.text(c, m.nowTime, Theme.T_MICRO, Theme.TEXT3, Theme.MED);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(Theme.dp(CHANNEL_W), -2);
+        tlp.topMargin = Theme.dp(4);
+        s.addView(time, tlp);
+        card.onFocus = (v, f) -> {
+            float y = f ? Theme.dp(4) : 0;
+            now.animate().translationY(y).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
+            time.animate().translationY(y).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
+        };
+        return s;
+    }
+
+    // ---------- peças ----------
+
+    /** Barra de progresso fina em pílula (trilho translúcido + preenchimento branco), desenhada direto no canvas. */
+    public static View progress(Context c, float p, float heightDp) {
+        return new Bar(c, p);
+    }
+
+    public static final class Bar extends View {
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private float value;
+
+        public Bar(Context c, float v) {
+            super(c);
+            value = v;
+        }
+
+        public void set(float v) {
+            value = v;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas cv) {
+            float w = getWidth(), h = getHeight(), r = h / 2f;
+            paint.setColor(Theme.TRACK);
+            cv.drawRoundRect(0, 0, w, h, r, r, paint);
+            float f = Math.max(h, w * Math.max(0f, Math.min(1f, value)));
+            paint.setColor(Theme.PROGRESS);
+            cv.drawRoundRect(0, 0, f, h, r, r, paint);
+        }
+    }
+
+    private static FrameLayout.LayoutParams progressLp(int sideDp, int bottomDp) {
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, Theme.dp(3.5f), Gravity.BOTTOM);
+        lp.setMargins(Theme.dp(sideDp), 0, Theme.dp(sideDp), Theme.dp(bottomDp));
+        return lp;
+    }
+
+    public static String duration(int min) {
+        if (min < 60) return min + " min";
+        return (min / 60) + "h " + (min % 60 < 10 ? "0" : "") + (min % 60) + "min";
+    }
+}
