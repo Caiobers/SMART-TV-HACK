@@ -60,6 +60,10 @@ public final class HomeScreen implements Screen {
     private final java.util.Map<String, Shelf> shelves = new java.util.HashMap<>();
     private final java.util.Map<String, String> signatures = new java.util.HashMap<>();
     private final List<String> order = new ArrayList<>();
+    /** Itens de mentira só para desenhar um card de ação na fileira. */
+    private static final List<Media> ADD_CAT = java.util.Collections.singletonList(new Media(Media.MOVIE, -1, "+"));
+    private static final List<Media> EMPTY_SER = java.util.Collections.singletonList(new Media(Media.SERIES, -2, "+"));
+    private static final List<Media> EMPTY_VOD = java.util.Collections.singletonList(new Media(Media.MOVIE, -3, "+"));
     private boolean loading;
     /** Destaques que estão na Minha Lista da pessoa ativa. */
     private final java.util.Set<String> myList = new java.util.HashSet<>();
@@ -249,16 +253,19 @@ public final class HomeScreen implements Screen {
             List<String[]> cats = db.favCategories();
             java.util.Map<String, List<Media>> catItems = new java.util.LinkedHashMap<>();
             for (String[] k : cats) catItems.put("cat:" + k[0] + ":" + k[1], db.list(db.recentIn(k[0], k[1], 20)));
-            // Canais: os vistos por último; sem histórico, os primeiros da lista.
+            // Canais: os vistos por último e, depois, outros canais da lista.
             List<Media> chans = db.list(db.recentChannels(20));
-            boolean recentCh = !chans.isEmpty();
-            if (!recentCh) {
-                android.database.Cursor cu = db.items(Db.LIVE, Db.CAT_ALL);
-                try {
-                    while (cu.moveToNext() && chans.size() < 20) chans.add(Db.media(cu));
-                } finally {
-                    cu.close();
+            java.util.Set<String> seenCh = new java.util.HashSet<>();
+            for (Media m : chans) seenCh.add(m.skey);
+            List<Media> others = new ArrayList<>();
+            android.database.Cursor cu = db.items(Db.LIVE, Db.CAT_ALL);
+            try {
+                while (cu.moveToNext() && others.size() < 20) {
+                    Media m = Db.media(cu);
+                    if (!seenCh.contains(m.skey)) others.add(m);
                 }
+            } finally {
+                cu.close();
             }
             // Destaques: Minha Lista (filmes e séries) e os recém-chegados em "Lançamentos".
             List<Media> feat = new ArrayList<>();
@@ -275,17 +282,17 @@ public final class HomeScreen implements Screen {
                 loading = false;
                 myList.clear();
                 myList.addAll(mine);
-                real = !(cw.isEmpty() && fchans.isEmpty() && recent.isEmpty() && ser.isEmpty());
+                real = !(cw.isEmpty() && fchans.isEmpty() && others.isEmpty() && recent.isEmpty() && ser.isEmpty());
                 order.clear();
                 java.util.Collections.addAll(order, "cw", "myser", "myvod", "vod", "ser");
                 order.addAll(catItems.keySet());
-                order.add("ch");
+                java.util.Collections.addAll(order, "addcat", "ch", "other");
                 for (String k : new ArrayList<>(shelves.keySet())) {
                     if (k.startsWith("cat:") && !catItems.containsKey(k)) setShelf(k, "", new ArrayList<>(), 0, null);
                 }
                 setShelf("cw", "Continuar Assistindo", cw, 0, null);
-                setShelf("myser", "Minhas Séries", mySer, 4, null);
-                setShelf("myvod", "Meus Filmes", myVod, 3, null);
+                setShelf("myser", "Minhas Séries", mySer.isEmpty() ? EMPTY_SER : mySer, mySer.isEmpty() ? 6 : 4, null);
+                setShelf("myvod", "Meus Filmes", myVod.isEmpty() ? EMPTY_VOD : myVod, myVod.isEmpty() ? 7 : 3, null);
                 setShelf("vod", "Filmes Adicionados Recentemente", recent, 3, null);
                 setShelf("ser", "Séries Adicionadas Recentemente", ser, 4, null);
                 for (String[] k : cats) {
@@ -293,8 +300,9 @@ public final class HomeScreen implements Screen {
                     int kind = Db.LIVE.equals(k[0]) ? 2 : Db.SERIES.equals(k[0]) ? 4 : 3;
                     setShelf(key, "★ " + k[2], catItems.get(key), kind, k[1]);
                 }
-                setShelf("ch", recentCh ? "Canais Assistidos Recentemente" : "Canais", fchans, 2,
-                        recentCh ? Db.CAT_RECENT : Db.CAT_ALL);
+                setShelf("addcat", cats.isEmpty() ? "Suas categorias" : "Mais categorias", ADD_CAT, 5, null);
+                setShelf("ch", "Canais Assistidos Recentemente", fchans, 2, Db.CAT_RECENT);
+                setShelf("other", "Outros Canais", others, 2, Db.CAT_ALL);
                 if (!sameKeys(featured, feat) && !feat.isEmpty()) {
                     featured = feat;
                     buildDots();
@@ -354,6 +362,18 @@ public final class HomeScreen implements Screen {
         Shelf s = new Shelf(c, title);
         for (Media m : items) {
             Cards.Slot slot;
+            if (kind == 5) {
+                slot = Cards.action(c, "Adicionar categoria", "Fixe uma categoria no Início", false);
+                slot.card.setOnClickListener(v -> host.openPopup(new CategoryPicker(c, host)));
+                s.add(slot);
+                continue;
+            }
+            if (kind == 6 || kind == 7) {
+                slot = Cards.action(c, kind == 6 ? "Adicionar séries" : "Adicionar filmes", "Use + Minha Lista na página do título", false);
+                slot.card.setOnClickListener(v -> host.openTab(kind == 6 ? NavBar.SERIES : NavBar.MOVIES));
+                s.add(slot);
+                continue;
+            }
             if (kind == 0) slot = Cards.wide(c, m);
             else if (kind == 1 || kind == 2) slot = Cards.channel(c, m);
             else slot = Cards.poster(c, m);

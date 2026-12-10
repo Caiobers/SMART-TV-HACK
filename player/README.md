@@ -93,9 +93,10 @@ player/
 - **Ajustes → Listas**: troque de lista, adicione outra ou remova a atual (pede confirmação).
 - Abas: Busca, Início, Minha Lista, Filmes, Séries, TV ao Vivo e Ajustes.
 - **Início**: destaques passando (Minha Lista + recém-chegados em "Lançamentos"), depois Continuar Assistindo,
-  Minhas Séries, Meus Filmes, Filmes e Séries adicionados recentemente, as **categorias fixadas** e os
-  Canais assistidos recentemente (ou outros canais, se ainda não houver).
-- **Fixar categoria no Início**: em Filmes, Séries ou TV ao Vivo, segure OK (ou Menu) numa categoria (★).
+  Minhas Séries, Meus Filmes, Filmes e Séries adicionados recentemente, as **categorias fixadas**,
+  o card **+ Adicionar categoria**, Canais Assistidos Recentemente e Outros Canais.
+- **Fixar categoria no Início**: pelo card **+ Adicionar categoria** do Início, ou segurando OK (ou Menu)
+  numa categoria em Filmes, Séries ou TV ao Vivo (★).
 - **Ao abrir**: "Quem está assistindo?" (Caio, Luana…). Cada pessoa tem Minha Lista, favoritos,
   histórico e Gostei/Não gostei próprios. Gerencie em **Ajustes → Pessoas**.
 - **Minha Lista** (aba): Continuar Assistindo, Séries e Filmes guardados (segurar OK tira da lista) e,

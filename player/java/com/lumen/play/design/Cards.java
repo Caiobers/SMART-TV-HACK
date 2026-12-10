@@ -161,6 +161,41 @@ public final class Cards {
         return s;
     }
 
+    // ---------- card de ação (ex.: "+ Adicionar categoria") ----------
+
+    /** Card de vidro com ícone "+" e texto, do tamanho de um pôster (ou largo, se wide). */
+    public static Slot action(Context c, String title, String sub, boolean wide) {
+        FocusCard card = new FocusCard(c, wide ? Theme.R_CARD : Theme.R_POSTER);
+        card.setFill(0x1FFFFFFF, 0x33FFFFFF);
+        LinearLayout col = new LinearLayout(c);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER);
+        col.setPadding(Theme.dp(12), Theme.dp(12), Theme.dp(12), Theme.dp(12));
+        View plus = new View(c);
+        android.graphics.drawable.Drawable d = Icons.get(Icons.ADD);
+        plus.setBackground(d);
+        col.addView(plus, new LinearLayout.LayoutParams(Theme.dp(34), Theme.dp(34)));
+        TextView t = Theme.text(c, title, Theme.T_BODY, Theme.TEXT, Theme.SEMI);
+        t.setSingleLine(false);
+        t.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
+        tl.topMargin = Theme.dp(10);
+        col.addView(t, tl);
+        if (sub != null) {
+            TextView s2 = Theme.text(c, sub, Theme.T_MICRO + 0.5f, Theme.TEXT2, Theme.MED);
+            s2.setSingleLine(false);
+            s2.setGravity(Gravity.CENTER_HORIZONTAL);
+            LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, -2);
+            sl.topMargin = Theme.dp(6);
+            col.addView(s2, sl);
+        }
+        card.addView(col, new FrameLayout.LayoutParams(-1, -1));
+        card.setContentDescription(title);
+        Slot s = new Slot(c, card);
+        s.addView(card, new LinearLayout.LayoutParams(Theme.dp(wide ? WIDE_W : POSTER_W), Theme.dp(wide ? WIDE_H : POSTER_H)));
+        return s;
+    }
+
     // ---------- peças ----------
 
     /**

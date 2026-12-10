@@ -32,6 +32,8 @@ public interface Screen {
         void openSeries(Media m);
         /** Abre a página de um filme (sinopse, Assistir, Minha Lista, Gostei/Não gostei). */
         void openMovie(Media m);
+        /** Abre uma janela sobreposta (ex.: escolher categorias do Início). */
+        void openPopup(Screen s);
 
         /** Troca para outra lista/perfil (id de {@link com.lumen.play.data.Profiles}); null cria uma nova. */
         void switchProfile(String id);

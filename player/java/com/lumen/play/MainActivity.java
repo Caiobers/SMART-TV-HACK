@@ -363,6 +363,9 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     }
 
     @Override
+    public void openPopup(Screen s) { showOverlay(s); }
+
+    @Override
     public void openMovie(Media m) {
         showOverlay(new MovieScreen(this, this, m));
     }
@@ -386,8 +389,12 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
 
     private boolean closeOverlay() {
         if (overlay == null) return false;
+        Screen o = overlay;
         root.removeView(overlay.view());
         overlay = null;
+        o.onHide();
+        // A tela de baixo relê o que pode ter mudado (Minha Lista, joinhas, categorias do Início).
+        if (current != null && !(o instanceof PinScreen) && !(o instanceof WhoScreen)) current.onShow();
         nav.setVisibility(View.VISIBLE);
         if (overlayReturnFocus != null && overlayReturnFocus.isAttachedToWindow()) overlayReturnFocus.requestFocus();
         overlayReturnFocus = null;
