@@ -50,7 +50,11 @@ Invoke-Step "$bt\aapt2.exe" $link
 # 2) Java -> .class (argfile com barras normais e aspas, por causa dos espacos no caminho)
 $files = Get-ChildItem "$src\java", "$tmp\gen" -Recurse -Filter *.java | ForEach-Object { '"' + ($_.FullName -replace '\\', '/') + '"' }
 Set-Content -Path "$tmp\sources.txt" -Value $files -Encoding ascii
-Invoke-Step "$jdk\bin\javac.exe" @('-encoding', 'UTF-8', '-source', '8', '-target', '8', '-bootclasspath', $androidJar,
+# O android.jar nao traz LambdaMetafactory.metafactory; o build-tools inclui os stubs que o javac precisa para lambdas.
+$boot = $androidJar
+$stubs = Join-Path $bt 'core-lambda-stubs.jar'
+if (Test-Path $stubs) { $boot = "$androidJar;$stubs" }
+Invoke-Step "$jdk\bin\javac.exe" @('-encoding', 'UTF-8', '-source', '8', '-target', '8', '-bootclasspath', $boot,
     '-Xlint:-options', '-nowarn', '-d', "$tmp\classes", "@$tmp\sources.txt")
 
 # 3) .class -> classes.dex
