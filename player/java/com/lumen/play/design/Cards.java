@@ -8,7 +8,10 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import android.widget.ImageView;
+
 import com.lumen.play.data.Media;
+import com.lumen.play.util.Images;
 
 /** Fábrica dos cards das fileiras: pôster 2:3, card 16:9 com progresso e card de canal com logotipo. */
 public final class Cards {
@@ -36,11 +39,8 @@ public final class Cards {
     public static Slot poster(Context c, Media m) {
         FocusCard card = new FocusCard(c, Theme.R_POSTER);
         card.focusScale = Theme.SCALE_POSTER;
-        View art = new View(c);
-        art.setBackground(new Art(Art.POSTER, m.seed, m.title));
-        card.addView(art, new FrameLayout.LayoutParams(-1, -1));
-        card.setArt(art);
         card.setContentDescription(m.title);
+        card.setArt(art(c, card, new Art(Art.POSTER, m.seed, m.title), m.poster, POSTER_W, POSTER_H, true));
 
         Slot s = new Slot(c, card);
         s.addView(card, new LinearLayout.LayoutParams(Theme.dp(POSTER_W), Theme.dp(POSTER_H)));
@@ -60,10 +60,7 @@ public final class Cards {
 
     public static Slot wide(Context c, Media m) {
         FocusCard card = new FocusCard(c, Theme.R_CARD);
-        View art = new View(c);
-        art.setBackground(new Art(Art.STILL, m.seed, null));
-        card.addView(art, new FrameLayout.LayoutParams(-1, -1));
-        card.setArt(art);
+        card.setArt(art(c, card, new Art(Art.STILL, m.seed, null), m.backdrop != null ? m.backdrop : m.poster, WIDE_W, WIDE_H, true));
 
         View shade = new View(c);
         shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
@@ -104,14 +101,23 @@ public final class Cards {
     public static Slot channel(Context c, Media m) {
         FocusCard card = new FocusCard(c, Theme.R_CARD);
         card.setFill(Theme.CARD, Theme.CARD_FOCUS);
-        View logo = new View(c);
-        logo.setBackground(new Art(Art.LOGO, m.seed, m.logo));
+        View logo;
         FrameLayout.LayoutParams llp = new FrameLayout.LayoutParams(-1, -1);
-        llp.setMargins(Theme.dp(10), Theme.dp(10), Theme.dp(10), Theme.dp(10));
+        if (m.poster != null) {
+            ImageView iv = new ImageView(c);
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            Images.load(iv, m.poster, Theme.dp(CHANNEL_W - 40), Theme.dp(CHANNEL_H - 44));
+            logo = iv;
+            llp.setMargins(Theme.dp(20), Theme.dp(24), Theme.dp(20), Theme.dp(22));
+        } else {
+            logo = new View(c);
+            logo.setBackground(new Art(Art.LOGO, m.seed, m.logo != null ? m.logo : m.title));
+            llp.setMargins(Theme.dp(10), Theme.dp(10), Theme.dp(10), Theme.dp(10));
+        }
         card.addView(logo, llp);
         card.setArt(logo);
 
-        TextView num = Theme.text(c, String.valueOf(m.number), Theme.T_MICRO, Theme.TEXT3, Theme.SEMI);
+        TextView num = Theme.text(c, m.number > 0 ? String.valueOf(m.number) : "", Theme.T_MICRO, Theme.TEXT3, Theme.SEMI);
         FrameLayout.LayoutParams nlp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
         nlp.setMargins(Theme.dp(10), Theme.dp(9), 0, 0);
         card.addView(num, nlp);
@@ -121,16 +127,16 @@ public final class Cards {
         FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(Theme.dp(7), Theme.dp(7), Gravity.TOP | Gravity.END);
         dlp.setMargins(0, Theme.dp(11), Theme.dp(11), 0);
         card.addView(dot, dlp);
-        card.addView(progress(c, m.nowProgress, 2), progressLp(12, 8));
+        if (m.nowTitle != null) card.addView(progress(c, m.nowProgress, 2), progressLp(12, 8));
         card.setContentDescription(m.title);
 
         Slot s = new Slot(c, card);
         s.addView(card, new LinearLayout.LayoutParams(Theme.dp(CHANNEL_W), Theme.dp(CHANNEL_H)));
-        TextView now = Theme.text(c, m.nowTitle, Theme.T_CAPTION, Theme.TEXT, Theme.SEMI);
+        TextView now = Theme.text(c, m.nowTitle != null ? m.nowTitle : m.title, Theme.T_CAPTION, Theme.TEXT, Theme.SEMI);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Theme.dp(CHANNEL_W), -2);
         lp.topMargin = Theme.dp(12);
         s.addView(now, lp);
-        TextView time = Theme.text(c, m.nowTime, Theme.T_MICRO, Theme.TEXT3, Theme.MED);
+        TextView time = Theme.text(c, m.nowTime != null ? m.nowTime : (m.nowTitle != null ? "" : "Ao vivo"), Theme.T_MICRO, Theme.TEXT3, Theme.MED);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(Theme.dp(CHANNEL_W), -2);
         tlp.topMargin = Theme.dp(4);
         s.addView(time, tlp);
@@ -143,6 +149,23 @@ public final class Cards {
     }
 
     // ---------- peças ----------
+
+    /**
+     * Camada de arte do card: a arte gerada fica embaixo (placeholder instantâneo) e a capa real,
+     * se houver, entra por cima com fade quando termina de baixar.
+     */
+    public static View art(Context c, FrameLayout card, Art placeholder, String url, int wDp, int hDp, boolean crop) {
+        FrameLayout layer = new FrameLayout(c);
+        layer.setBackground(placeholder);
+        if (url != null && !url.isEmpty()) {
+            ImageView iv = new ImageView(c);
+            iv.setScaleType(crop ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
+            layer.addView(iv, new FrameLayout.LayoutParams(-1, -1));
+            Images.load(iv, url, Theme.dp(wDp), Theme.dp(hDp));
+        }
+        card.addView(layer, 0, new FrameLayout.LayoutParams(-1, -1));
+        return layer;
+    }
 
     /** Barra de progresso fina em pílula (trilho translúcido + preenchimento branco), desenhada direto no canvas. */
     public static View progress(Context c, float p, float heightDp) {

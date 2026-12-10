@@ -1,0 +1,874 @@
+package com.lumen.play;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.database.Cursor;
+import android.media.MediaMetadata;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
+import android.net.Uri;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.SurfaceView;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.widget.BaseAdapter;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.TextView;
+
+import androidx.media3.common.C;
+import androidx.media3.common.Format;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.common.TrackSelectionOverride;
+import androidx.media3.common.Tracks;
+import androidx.media3.common.VideoSize;
+import androidx.media3.common.text.Cue;
+import androidx.media3.common.text.CueGroup;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.hls.HlsMediaSource;
+import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.source.ProgressiveMediaSource;
+import androidx.media3.extractor.DefaultExtractorsFactory;
+import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
+
+import com.lumen.play.data.Db;
+import com.lumen.play.data.Media;
+import com.lumen.play.data.Store;
+import com.lumen.play.data.Sync;
+import com.lumen.play.design.Cards;
+import com.lumen.play.design.Theme;
+import com.lumen.play.util.Bg;
+import com.lumen.play.util.Images;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Player em tela cheia (Media3/ExoPlayer, decodificação por hardware).
+ * Ao vivo: ↑/↓ ou CH+/CH- trocam de canal, ← abre o guia rápido de canais, OK mostra as informações.
+ * Filmes/episódios: ←/→ voltam/avançam 10 s (segurar acelera), OK pausa, retoma de onde parou.
+ * Menu (ou segurar OK) abre Áudio e Legendas. Os controles somem sozinhos após 3 s.
+ */
+public final class PlayerActivity extends Activity {
+    public static final String EXTRA_MODE = "mode", EXTRA_CID = "cid", EXTRA_ID = "id",
+            EXTRA_URL = "url", EXTRA_TITLE = "title", EXTRA_SUB = "sub", EXTRA_KEY = "skey",
+            EXTRA_KIND = "kind", EXTRA_POSTER = "poster", EXTRA_RESUME = "resume";
+    private static final long HIDE_MS = 3000;
+
+    public static Intent live(Context c, String cid, long itemId) {
+        return new Intent(c, PlayerActivity.class).putExtra(EXTRA_MODE, "live").putExtra(EXTRA_CID, cid).putExtra(EXTRA_ID, itemId);
+    }
+
+    public static Intent vod(Context c, Media m) {
+        return new Intent(c, PlayerActivity.class).putExtra(EXTRA_MODE, "vod").putExtra(EXTRA_URL, m.url)
+                .putExtra(EXTRA_TITLE, m.title).putExtra(EXTRA_SUB, m.subtitle).putExtra(EXTRA_KEY, m.skey)
+                .putExtra(EXTRA_KIND, m.dbKind == null ? Db.VOD : m.dbKind).putExtra(EXTRA_POSTER, m.poster);
+    }
+
+    private ExoPlayer player;
+    private DefaultHttpDataSource.Factory http;
+    private MediaSession session;
+    private SurfaceView surface;
+    private FrameLayout videoBox;
+    private TextView subs;
+    // sobreposições
+    private LinearLayout infoBar, panel;
+    private ImageView infoLogo;
+    private TextView infoNum, infoTitle, infoSub, infoTime, liveTag, timeLeft, timeRight, spinner;
+    private Cards.Bar seekBar;
+    private FrameLayout guide;
+    private ListView guideList;
+    private final List<Media> channels = new ArrayList<>();
+    // estado
+    private boolean liveMode;
+    private int index;
+    private Media current;
+    private String vodKind, vodPoster;
+    private boolean triedHls;
+    private int retries;
+    private long seekAccel;
+    private float videoRatio = 16f / 9f;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        Theme.init(this);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        buildUi();
+        Intent i = getIntent();
+        liveMode = "live".equals(i.getStringExtra(EXTRA_MODE));
+        if (liveMode) {
+            String cid = i.getStringExtra(EXTRA_CID);
+            long id = i.getLongExtra(EXTRA_ID, -1);
+            Bg.run(() -> {
+                List<Media> l = Db.get(this).list(Db.get(this).items(Db.LIVE, cid));
+                Bg.ui(() -> {
+                    channels.addAll(l);
+                    index = 0;
+                    for (int k = 0; k < channels.size(); k++) if (channels.get(k).id == id) index = k;
+                    if (channels.isEmpty()) {
+                        finish();
+                        return;
+                    }
+                    guideAdapter.notifyDataSetChanged();
+                    playIndex(index);
+                });
+            });
+        } else {
+            Media m = new Media(Media.MOVIE, 0, nz(i.getStringExtra(EXTRA_TITLE)));
+            m.url = i.getStringExtra(EXTRA_URL);
+            m.subtitle = i.getStringExtra(EXTRA_SUB);
+            m.skey = i.getStringExtra(EXTRA_KEY);
+            vodKind = i.getStringExtra(EXTRA_KIND);
+            vodPoster = i.getStringExtra(EXTRA_POSTER);
+            current = m;
+        }
+    }
+
+    private static String nz(String s) { return s == null ? "" : s; }
+
+    // ---------- interface ----------
+
+    private void buildUi() {
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0xFF000000);
+        videoBox = new FrameLayout(this) {
+            @Override
+            protected void onMeasure(int w, int h) {
+                // Encaixa o vídeo na tela mantendo a proporção (barras pretas quando preciso).
+                int W = MeasureSpec.getSize(w), H = MeasureSpec.getSize(h);
+                int vw = W, vh = Math.round(W / videoRatio);
+                if (vh > H) {
+                    vh = H;
+                    vw = Math.round(H * videoRatio);
+                }
+                super.onMeasure(MeasureSpec.makeMeasureSpec(vw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(vh, MeasureSpec.EXACTLY));
+            }
+        };
+        surface = new SurfaceView(this);
+        videoBox.addView(surface, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(videoBox, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+
+        subs = Theme.text(this, "", Theme.T_TITLE, Theme.TEXT, Theme.SEMI);
+        subs.setSingleLine(false);
+        subs.setGravity(Gravity.CENTER);
+        subs.setShadowLayer(Theme.dp(4), 0, Theme.dp(1), 0xFF000000);
+        subs.setPadding(Theme.dp(10), Theme.dp(4), Theme.dp(10), Theme.dp(4));
+        FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        sl.bottomMargin = Theme.dp(44);
+        root.addView(subs, sl);
+
+        spinner = Theme.text(this, "Carregando…", Theme.T_BODY, Theme.TEXT, Theme.MED);
+        spinner.setPadding(Theme.dp(20), Theme.dp(12), Theme.dp(20), Theme.dp(12));
+        spinner.setBackground(Theme.glass(0xB316161B, Theme.RIM, Theme.R_PILL));
+        root.addView(spinner, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+
+        // Barra inferior de vidro: logo/título/programa + progresso.
+        View scrim = new View(this);
+        scrim.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP, new int[] {0xCC000000, 0x00000000}));
+        infoBar = new LinearLayout(this);
+        infoBar.setOrientation(LinearLayout.VERTICAL);
+        infoBar.setPadding(Theme.dp(Theme.EDGE), Theme.dp(60), Theme.dp(Theme.EDGE), Theme.dp(36));
+        infoBar.setBackground(scrim.getBackground());
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout lb = new FrameLayout(this);
+        lb.setBackground(Theme.glass(0x33FFFFFF, Theme.RIM, 12));
+        infoLogo = new ImageView(this);
+        infoLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        FrameLayout.LayoutParams il = new FrameLayout.LayoutParams(-1, -1);
+        il.setMargins(Theme.dp(8), Theme.dp(6), Theme.dp(8), Theme.dp(6));
+        lb.addView(infoLogo, il);
+        top.addView(lb, new LinearLayout.LayoutParams(Theme.dp(96), Theme.dp(58)));
+        LinearLayout tx = new LinearLayout(this);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout r1 = new LinearLayout(this);
+        r1.setOrientation(LinearLayout.HORIZONTAL);
+        r1.setGravity(Gravity.CENTER_VERTICAL);
+        liveTag = Theme.text(this, "AO VIVO", Theme.T_MICRO, Theme.TEXT, Theme.BOLD);
+        liveTag.setLetterSpacing(0.08f);
+        liveTag.setPadding(Theme.dp(7), Theme.dp(3), Theme.dp(7), Theme.dp(3));
+        liveTag.setBackground(Theme.round(Theme.LIVE, 5));
+        r1.addView(liveTag);
+        infoNum = Theme.text(this, "", Theme.T_CAPTION, Theme.TEXT2, Theme.SEMI);
+        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(-2, -2);
+        nl.leftMargin = Theme.dp(10);
+        r1.addView(infoNum, nl);
+        tx.addView(r1);
+        infoTitle = Theme.text(this, "", Theme.T_LARGE, Theme.TEXT, Theme.BOLD);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
+        tl.topMargin = Theme.dp(6);
+        tx.addView(infoTitle, tl);
+        infoSub = Theme.text(this, "", Theme.T_BODY, Theme.TEXT2, Theme.MED);
+        LinearLayout.LayoutParams ul = new LinearLayout.LayoutParams(-2, -2);
+        ul.topMargin = Theme.dp(4);
+        tx.addView(infoSub, ul);
+        LinearLayout.LayoutParams txl = new LinearLayout.LayoutParams(0, -2, 1f);
+        txl.leftMargin = Theme.dp(18);
+        top.addView(tx, txl);
+        infoTime = Theme.text(this, "", Theme.T_HEADLINE, Theme.TEXT, Theme.SEMI);
+        top.addView(infoTime);
+        infoBar.addView(top);
+        LinearLayout prog = new LinearLayout(this);
+        prog.setOrientation(LinearLayout.HORIZONTAL);
+        prog.setGravity(Gravity.CENTER_VERTICAL);
+        timeLeft = Theme.text(this, "", Theme.T_CAPTION, Theme.TEXT2, Theme.MED);
+        prog.addView(timeLeft);
+        seekBar = (Cards.Bar) Cards.progress(this, 0, 4);
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(0, Theme.dp(4), 1f);
+        pl.leftMargin = Theme.dp(14);
+        pl.rightMargin = Theme.dp(14);
+        prog.addView(seekBar, pl);
+        timeRight = Theme.text(this, "", Theme.T_CAPTION, Theme.TEXT2, Theme.MED);
+        prog.addView(timeRight);
+        LinearLayout.LayoutParams prl = new LinearLayout.LayoutParams(-1, -2);
+        prl.topMargin = Theme.dp(20);
+        infoBar.addView(prog, prl);
+        root.addView(infoBar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+
+        // Guia rápido de canais (gaveta à esquerda, sem sair do vídeo).
+        guide = new FrameLayout(this);
+        guide.setBackground(Theme.glass(0xE6141418, 0x24FFFFFF, Theme.R_PANEL));
+        guide.setPadding(Theme.dp(10), Theme.dp(16), Theme.dp(10), Theme.dp(16));
+        guideList = new ListView(this);
+        guideList.setDivider(null);
+        guideList.setDividerHeight(Theme.dp(4));
+        guideList.setVerticalScrollBarEnabled(false);
+        guideList.setSelector(Theme.glass(0x33FFFFFF, 0x99FFFFFF, 12));
+        guideList.setCacheColorHint(0);
+        guideList.setAdapter(guideAdapter);
+        guide.addView(guideList, new FrameLayout.LayoutParams(-1, -1));
+        FrameLayout.LayoutParams gl = new FrameLayout.LayoutParams(Theme.dp(360), -1, Gravity.START);
+        gl.setMargins(Theme.dp(24), Theme.dp(24), 0, Theme.dp(24));
+        guide.setVisibility(View.GONE);
+        root.addView(guide, gl);
+        guideList.setOnItemClickListener((p, v, pos, id) -> {
+            hideGuide();
+            if (pos != index) playIndex(pos);
+        });
+
+        // Painel de Áudio e Legendas (popover à direita).
+        panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(Theme.dp(20), Theme.dp(20), Theme.dp(20), Theme.dp(20));
+        panel.setBackground(Theme.glass(0xE6141418, 0x24FFFFFF, Theme.R_PANEL));
+        panel.setVisibility(View.GONE);
+        FrameLayout.LayoutParams pnl = new FrameLayout.LayoutParams(Theme.dp(340), -2, Gravity.END | Gravity.CENTER_VERTICAL);
+        pnl.rightMargin = Theme.dp(32);
+        root.addView(panel, pnl);
+
+        setContentView(root);
+        infoBar.setAlpha(0f);
+    }
+
+    // ---------- guia ----------
+
+    private final BaseAdapter guideAdapter = new BaseAdapter() {
+        @Override public int getCount() { return channels.size(); }
+        @Override public Object getItem(int p) { return channels.get(p); }
+        @Override public long getItemId(int p) { return p; }
+
+        @Override
+        public View getView(int pos, View v, ViewGroup parent) {
+            if (v == null) {
+                LinearLayout row = new LinearLayout(PlayerActivity.this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(Theme.dp(10), Theme.dp(8), Theme.dp(12), Theme.dp(8));
+                TextView n = Theme.text(PlayerActivity.this, "", Theme.T_CAPTION, Theme.TEXT3, Theme.SEMI);
+                n.setGravity(Gravity.END);
+                row.addView(n, new LinearLayout.LayoutParams(Theme.dp(34), -2));
+                ImageView lg = new ImageView(PlayerActivity.this);
+                lg.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(Theme.dp(52), Theme.dp(32));
+                ll.leftMargin = Theme.dp(10);
+                row.addView(lg, ll);
+                TextView t = Theme.text(PlayerActivity.this, "", Theme.T_BODY, Theme.TEXT, Theme.SEMI);
+                LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
+                tl.leftMargin = Theme.dp(12);
+                row.addView(t, tl);
+                row.setTag(new View[] {n, lg, t});
+                v = row;
+            }
+            View[] h = (View[]) v.getTag();
+            Media m = channels.get(pos);
+            ((TextView) h[0]).setText(m.number > 0 ? String.valueOf(m.number) : "");
+            Images.load((ImageView) h[1], m.poster, Theme.dp(52), Theme.dp(32));
+            ((TextView) h[2]).setText(m.title);
+            ((TextView) h[2]).setTextColor(pos == index ? 0xFF64D2FF : Theme.TEXT);
+            return v;
+        }
+    };
+
+    private void showGuide() {
+        if (!liveMode || channels.isEmpty()) return;
+        hidePanel();
+        guide.setVisibility(View.VISIBLE);
+        guide.setAlpha(0f);
+        guide.setTranslationX(-Theme.dp(40));
+        guide.animate().alpha(1f).translationX(0).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
+        guideAdapter.notifyDataSetChanged();
+        guideList.setSelection(index);
+        guideList.requestFocus();
+        hideInfo();
+    }
+
+    private void hideGuide() {
+        if (guide.getVisibility() != View.VISIBLE) return;
+        guide.animate().alpha(0f).translationX(-Theme.dp(40)).setDuration(Theme.DUR_FAST).setInterpolator(Theme.OUT)
+                .withEndAction(() -> guide.setVisibility(View.GONE)).start();
+    }
+
+    // ---------- player ----------
+
+    private void ensurePlayer() {
+        if (player != null) return;
+        http = new DefaultHttpDataSource.Factory()
+                .setUserAgent(Store.ua(this))
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(12000)
+                .setReadTimeoutMs(20000);
+        // Buffer enxuto para TV com pouca RAM: 12–30 s, começa a tocar com 1,5 s.
+        DefaultLoadControl load = new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(12000, 30000, 1500, 3000)
+                .build();
+        DefaultRenderersFactory rf = new DefaultRenderersFactory(this).setEnableDecoderFallback(true);
+        player = new ExoPlayer.Builder(this, rf).setLoadControl(load).build();
+        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                .setPreferredAudioLanguage("pt").setPreferredTextLanguage("pt").build());
+        player.setVideoSurfaceView(surface);
+        player.addListener(listener);
+        session = new MediaSession(this, "LumenPlay");
+        session.setCallback(new MediaSession.Callback() {
+            @Override public void onPlay() { if (player != null) player.play(); }
+            @Override public void onPause() { if (player != null) player.pause(); }
+            @Override public void onSkipToNext() { if (liveMode) zap(1); }
+            @Override public void onSkipToPrevious() { if (liveMode) zap(-1); }
+        });
+        session.setActive(true);
+    }
+
+    private MediaSource source(String url, boolean hls) {
+        MediaItem item = new MediaItem.Builder().setUri(Uri.parse(url))
+                .setMimeType(hls ? MimeTypes.APPLICATION_M3U8 : null).build();
+        if (hls) return new HlsMediaSource.Factory(http).setAllowChunklessPreparation(true).createMediaSource(item);
+        // MPEG-TS de IPTV: aceita quadros-chave não-IDR e detecta unidades de acesso (abre mais rápido).
+        DefaultExtractorsFactory ex = new DefaultExtractorsFactory()
+                .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES
+                        | DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
+                .setConstantBitrateSeekingEnabled(true);
+        return new ProgressiveMediaSource.Factory(http, ex).createMediaSource(item);
+    }
+
+    private static boolean looksHls(String url) {
+        String u = url.toLowerCase(Locale.ROOT);
+        return u.contains(".m3u8") || u.contains("m3u8") || u.contains("/hls/");
+    }
+
+    private void start(Media m, long posMs) {
+        ensurePlayer();
+        current = m;
+        triedHls = looksHls(m.url);
+        player.setMediaSource(source(m.url, triedHls), posMs);
+        player.prepare();
+        player.setPlayWhenReady(true);
+        spinner.setVisibility(View.VISIBLE);
+        subs.setText("");
+        updateSession();
+    }
+
+    private void playIndex(int i) {
+        if (channels.isEmpty()) return;
+        index = (i % channels.size() + channels.size()) % channels.size();
+        Media m = channels.get(index);
+        retries = 0;
+        start(m, C.TIME_UNSET);
+        bindInfo(m);
+        showInfo();
+        loadEpg(m);
+    }
+
+    private void zap(int dir) { playIndex(index + dir); }
+
+    private void bindInfo(Media m) {
+        liveTag.setVisibility(liveMode ? View.VISIBLE : View.GONE);
+        infoNum.setText(liveMode && m.number > 0 ? "Canal " + m.number : "");
+        infoTitle.setText(m.title);
+        infoSub.setText(m.subtitle == null ? "" : m.subtitle);
+        String logo = liveMode ? m.poster : vodPoster;
+        ((View) infoLogo.getParent()).setVisibility(logo == null ? View.GONE : View.VISIBLE);
+        Images.load(infoLogo, logo, Theme.dp(80), Theme.dp(46));
+        timeLeft.setText("");
+        timeRight.setText("");
+        seekBar.set(0);
+    }
+
+    private void loadEpg(Media m) {
+        if (m.sid == null) return;
+        final long id = m.id;
+        Bg.run(() -> {
+            String[] e = null;
+            try {
+                e = Sync.shortEpg(this, m.sid);
+            } catch (Exception ignored) {
+                // sem EPG
+            }
+            final String[] fe = e;
+            Bg.ui(() -> {
+                if (current == null || current.id != id || fe == null || fe[0] == null) return;
+                SimpleDateFormat f = new SimpleDateFormat("HH:mm", new Locale("pt", "BR"));
+                String when = "";
+                try {
+                    long s = Long.parseLong(fe[2]) * 1000, en = Long.parseLong(fe[3]) * 1000;
+                    when = f.format(new Date(s)) + " – " + f.format(new Date(en));
+                    seekBar.set((System.currentTimeMillis() - s) / (float) Math.max(1, en - s));
+                    timeLeft.setText(f.format(new Date(s)));
+                    timeRight.setText(f.format(new Date(en)));
+                } catch (Exception ignored) {
+                    // sem horário
+                }
+                current.nowTitle = fe[0];
+                infoSub.setText(fe[0] + (when.isEmpty() ? "" : "   " + when) + (fe[1] != null ? "   ·   A seguir: " + fe[1] : ""));
+                updateSession();
+            });
+        });
+    }
+
+    private void updateSession() {
+        if (session == null || current == null) return;
+        MediaMetadata.Builder md = new MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_TITLE, current.title)
+                .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, current.title);
+        String sub = liveMode ? current.nowTitle : current.subtitle;
+        if (sub != null) {
+            md.putString(MediaMetadata.METADATA_KEY_ARTIST, sub);
+            md.putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, sub);
+        }
+        String art = liveMode ? current.poster : vodPoster;
+        if (art != null) md.putString(MediaMetadata.METADATA_KEY_ART_URI, art);
+        if (player != null && !liveMode && player.getDuration() > 0) md.putLong(MediaMetadata.METADATA_KEY_DURATION, player.getDuration());
+        session.setMetadata(md.build());
+        updateSessionState();
+    }
+
+    private void updateSessionState() {
+        if (session == null || player == null) return;
+        int st = player.isPlaying() ? PlaybackState.STATE_PLAYING
+                : player.getPlaybackState() == Player.STATE_BUFFERING ? PlaybackState.STATE_BUFFERING : PlaybackState.STATE_PAUSED;
+        session.setPlaybackState(new PlaybackState.Builder()
+                .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
+                        | (liveMode ? PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS : PlaybackState.ACTION_SEEK_TO))
+                .setState(st, liveMode ? PlaybackState.PLAYBACK_POSITION_UNKNOWN : player.getCurrentPosition(), 1f)
+                .build());
+    }
+
+    private final Player.Listener listener = new Player.Listener() {
+        @Override
+        public void onPlaybackStateChanged(int state) {
+            spinner.setVisibility(state == Player.STATE_BUFFERING ? View.VISIBLE : View.GONE);
+            if (state == Player.STATE_READY) {
+                retries = 0;
+                updateSession();
+            }
+            if (state == Player.STATE_ENDED && !liveMode) {
+                saveProgress(true);
+                finish();
+            }
+        }
+
+        @Override
+        public void onIsPlayingChanged(boolean playing) {
+            updateSessionState();
+            if (!playing && !liveMode) saveProgress(false);
+        }
+
+        @Override
+        public void onVideoSizeChanged(VideoSize vs) {
+            if (vs.width <= 0 || vs.height <= 0) return;
+            videoRatio = vs.width * vs.pixelWidthHeightRatio / vs.height;
+            videoBox.requestLayout();
+        }
+
+        @Override
+        public void onCues(CueGroup group) {
+            StringBuilder sb = new StringBuilder();
+            for (Cue cue : group.cues) {
+                if (cue.text == null) continue;
+                if (sb.length() > 0) sb.append('\n');
+                sb.append(cue.text);
+            }
+            subs.setText(sb);
+            subs.setBackgroundColor(sb.length() > 0 ? 0x80000000 : 0);
+        }
+
+        @Override
+        public void onPlayerError(PlaybackException e) {
+            if (current == null) return;
+            int code = e.errorCode;
+            if (code == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                player.seekToDefaultPosition();
+                player.prepare();
+                return;
+            }
+            boolean parse = code == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+                    || code == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
+                    || code == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED;
+            if (parse && !triedHls) {
+                // O servidor entregou HLS num link sem ".m3u8": tenta de novo como HLS.
+                triedHls = true;
+                player.setMediaSource(source(current.url, true), C.TIME_UNSET);
+                player.prepare();
+                return;
+            }
+            if (liveMode && retries < 3) {
+                retries++;
+                spinner.setText("Reconectando…");
+                spinner.setVisibility(View.VISIBLE);
+                spinner.postDelayed(() -> {
+                    if (player == null) return;
+                    player.setMediaSource(source(current.url, triedHls), C.TIME_UNSET);
+                    player.prepare();
+                }, 1500L * retries);
+                return;
+            }
+            spinner.setText(errorText(code));
+            spinner.setVisibility(View.VISIBLE);
+            showInfo();
+        }
+    };
+
+    private static String errorText(int code) {
+        if (code == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) return "O servidor recusou este conteúdo (limite de telas ou canal fora do ar).";
+        if (code == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
+                || code == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT) return "Sem conexão com o servidor.";
+        if (code == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+                || code == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED) return "A TV não decodifica este formato de vídeo.";
+        return "Não foi possível reproduzir (erro " + code + ").";
+    }
+
+    // ---------- Áudio e Legendas ----------
+
+    private void showPanel() {
+        if (player == null) return;
+        hideGuide();
+        panel.removeAllViews();
+        panel.addView(Theme.eyebrow(this, "Áudio"));
+        boolean anyAudio = false, anyText = false, textOn = false;
+        Tracks tracks = player.getCurrentTracks();
+        View firstBtn = null;
+        for (Tracks.Group g : tracks.getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
+            for (int i = 0; i < g.length; i++) {
+                if (!g.isTrackSupported(i)) continue;
+                anyAudio = true;
+                View b = option(label(g.getTrackFormat(i), true), g.isTrackSelected(i), selectTrack(g, i, C.TRACK_TYPE_AUDIO));
+                if (firstBtn == null || g.isTrackSelected(i)) firstBtn = b;
+            }
+        }
+        if (!anyAudio) panel.addView(note("Só uma faixa de áudio"));
+        TextView st = Theme.eyebrow(this, "Legendas");
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-2, -2);
+        sl.topMargin = Theme.dp(18);
+        panel.addView(st, sl);
+        boolean textDisabled = player.getTrackSelectionParameters().disabledTrackTypes.contains(C.TRACK_TYPE_TEXT);
+        for (Tracks.Group g : tracks.getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_TEXT) continue;
+            for (int i = 0; i < g.length; i++) {
+                if (!g.isTrackSupported(i)) continue;
+                anyText = true;
+                if (g.isTrackSelected(i) && !textDisabled) textOn = true;
+                option(label(g.getTrackFormat(i), false), g.isTrackSelected(i) && !textDisabled, selectTrack(g, i, C.TRACK_TYPE_TEXT));
+            }
+        }
+        if (anyText) {
+            option("Desligadas", !textOn, () -> player.setTrackSelectionParameters(player.getTrackSelectionParameters()
+                    .buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()));
+        } else {
+            panel.addView(note("Sem legendas neste conteúdo"));
+        }
+        panel.setVisibility(View.VISIBLE);
+        panel.setAlpha(0f);
+        panel.setTranslationX(Theme.dp(30));
+        panel.animate().alpha(1f).translationX(0).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
+        if (firstBtn != null) firstBtn.requestFocus();
+        else if (panel.getChildCount() > 0) panel.getChildAt(panel.getChildCount() - 1).requestFocus();
+    }
+
+    private Runnable selectTrack(Tracks.Group g, int i, int type) {
+        return () -> player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                .setTrackTypeDisabled(type, false)
+                .setOverrideForType(new TrackSelectionOverride(g.getMediaTrackGroup(), i))
+                .build());
+    }
+
+    private TextView note(String s) {
+        TextView t = Theme.text(this, s, Theme.T_CAPTION + 1, Theme.TEXT3, Theme.MED);
+        t.setPadding(Theme.dp(4), Theme.dp(10), 0, 0);
+        return t;
+    }
+
+    private View option(String label, boolean selected, Runnable action) {
+        TextView t = Theme.text(this, (selected ? "✓  " : "     ") + label, Theme.T_BODY, Theme.TEXT, selected ? Theme.SEMI : Theme.MED);
+        t.setPadding(Theme.dp(14), Theme.dp(11), Theme.dp(14), Theme.dp(11));
+        t.setFocusable(true);
+        t.setClickable(true);
+        t.setDefaultFocusHighlightEnabled(false);
+        android.graphics.drawable.GradientDrawable bg = Theme.round(0x00FFFFFF, 12);
+        t.setBackground(bg);
+        t.setOnFocusChangeListener((v, f) -> {
+            bg.setColor(f ? 0xFFFFFFFF : 0x00FFFFFF);
+            t.setTextColor(f ? Theme.ON_LIGHT : Theme.TEXT);
+        });
+        t.setOnClickListener(v -> {
+            action.run();
+            hidePanel();
+        });
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-1, -2);
+        l.topMargin = Theme.dp(4);
+        panel.addView(t, l);
+        return t;
+    }
+
+    private static String label(Format f, boolean audio) {
+        String lang = f.language == null || "und".equals(f.language) ? null
+                : new Locale(f.language).getDisplayLanguage(new Locale("pt", "BR"));
+        if (lang != null && !lang.isEmpty()) lang = Character.toUpperCase(lang.charAt(0)) + lang.substring(1);
+        StringBuilder sb = new StringBuilder(f.label != null ? f.label : lang != null ? lang : (audio ? "Faixa de áudio" : "Legenda"));
+        if (audio) {
+            String codec = f.sampleMimeType == null ? null : f.sampleMimeType.replace("audio/", "").toUpperCase(Locale.ROOT);
+            if (f.channelCount >= 6) sb.append(" · 5.1");
+            else if (f.channelCount == 2) sb.append(" · Estéreo");
+            if (codec != null && !codec.contains("MP4A")) sb.append(" · ").append(codec.replace("AC3", "Dolby Digital").replace("EAC3", "Dolby Digital+"));
+        }
+        return sb.toString();
+    }
+
+    private void hidePanel() {
+        if (panel.getVisibility() != View.VISIBLE) return;
+        panel.animate().alpha(0f).translationX(Theme.dp(30)).setDuration(Theme.DUR_FAST).setInterpolator(Theme.OUT)
+                .withEndAction(() -> panel.setVisibility(View.GONE)).start();
+    }
+
+    // ---------- informações / progresso ----------
+
+    private final Runnable hideInfoTask = this::hideInfo;
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            if (player != null && !liveMode) {
+                long pos = player.getCurrentPosition(), dur = player.getDuration();
+                if (dur > 0) {
+                    seekBar.set(pos / (float) dur);
+                    timeLeft.setText(clock(pos));
+                    timeRight.setText("-" + clock(dur - pos));
+                }
+            }
+            infoTime.setText(new SimpleDateFormat("HH:mm", new Locale("pt", "BR")).format(new Date()));
+            infoBar.postDelayed(this, 500);
+        }
+    };
+
+    private static String clock(long ms) {
+        long s = Math.max(0, ms / 1000);
+        long h = s / 3600, m = (s / 60) % 60, ss = s % 60;
+        return h > 0 ? String.format(Locale.ROOT, "%d:%02d:%02d", h, m, ss) : String.format(Locale.ROOT, "%d:%02d", m, ss);
+    }
+
+    private void showInfo() {
+        infoBar.animate().alpha(1f).translationY(0).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
+        infoBar.removeCallbacks(hideInfoTask);
+        if (player == null || player.isPlaying() || liveMode) infoBar.postDelayed(hideInfoTask, HIDE_MS);
+    }
+
+    private void hideInfo() {
+        infoBar.animate().alpha(0f).translationY(Theme.dp(16)).setDuration(Theme.DUR + 80).setInterpolator(Theme.OUT).start();
+    }
+
+    private boolean infoVisible() { return infoBar.getAlpha() > 0.5f; }
+
+    private void saveProgress(boolean ended) {
+        if (liveMode || player == null || current == null || current.skey == null) return;
+        long dur = player.getDuration(), pos = ended ? dur : player.getCurrentPosition();
+        if (dur <= 0) return;
+        final Media m = current;
+        Bg.run(() -> Db.get(this).saveHistory(m.skey, vodKind, m.title, m.subtitle, vodPoster, m.url, pos, dur));
+    }
+
+    // ---------- teclas ----------
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        boolean overlay = guide.getVisibility() == View.VISIBLE || panel.getVisibility() == View.VISIBLE;
+        int code = e.getKeyCode();
+        if (overlay && code != KeyEvent.KEYCODE_BACK) {
+            if (code == KeyEvent.KEYCODE_DPAD_RIGHT && guide.getVisibility() == View.VISIBLE && e.getAction() == KeyEvent.ACTION_DOWN) {
+                hideGuide();
+                return true;
+            }
+            return super.dispatchKeyEvent(e);
+        }
+        if (e.getAction() == KeyEvent.ACTION_DOWN) {
+            if (onDown(code, e)) return true;
+        } else if (e.getAction() == KeyEvent.ACTION_UP) {
+            if (onUp(code, e)) return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    private boolean onDown(int code, KeyEvent e) {
+        switch (code) {
+            case KeyEvent.KEYCODE_DPAD_UP:
+            case KeyEvent.KEYCODE_CHANNEL_UP:
+                if (liveMode) {
+                    if (e.getRepeatCount() == 0) zap(code == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1);
+                } else showInfo();
+                return true;
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+            case KeyEvent.KEYCODE_CHANNEL_DOWN:
+                if (liveMode) {
+                    if (e.getRepeatCount() == 0) zap(code == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1);
+                } else showInfo();
+                return true;
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+            case KeyEvent.KEYCODE_MEDIA_REWIND:
+                if (liveMode) {
+                    if (e.getRepeatCount() == 0) showGuide();
+                } else seek(-1, e.getRepeatCount());
+                return true;
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
+                if (!liveMode) seek(1, e.getRepeatCount());
+                else showInfo();
+                return true;
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_ENTER:
+                if (e.getRepeatCount() == 0) e.startTracking();
+                return true;
+            case KeyEvent.KEYCODE_MENU:
+            case KeyEvent.KEYCODE_CAPTIONS:
+                return true;
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+            case KeyEvent.KEYCODE_MEDIA_PLAY:
+            case KeyEvent.KEYCODE_MEDIA_PAUSE:
+                togglePause();
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private boolean onUp(int code, KeyEvent e) {
+        switch (code) {
+            case KeyEvent.KEYCODE_DPAD_CENTER:
+            case KeyEvent.KEYCODE_ENTER:
+                if (e.isCanceled()) return true;
+                if ((e.getEventTime() - e.getDownTime()) > 600) {
+                    showPanel();
+                } else if (liveMode) {
+                    if (infoVisible()) hideInfo();
+                    else showInfo();
+                } else {
+                    togglePause();
+                }
+                return true;
+            case KeyEvent.KEYCODE_MENU:
+            case KeyEvent.KEYCODE_CAPTIONS:
+                showPanel();
+                return true;
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                seekAccel = 0;
+                return !liveMode;
+            default:
+                return false;
+        }
+    }
+
+    private void togglePause() {
+        if (player == null) return;
+        if (player.isPlaying()) player.pause();
+        else player.play();
+        showInfo();
+    }
+
+    /** Avança/volta 10 s; segurando, o salto cresce (até 2 min). */
+    private void seek(int dir, int repeat) {
+        if (player == null || player.getDuration() <= 0) return;
+        seekAccel = repeat == 0 ? 10_000 : Math.min(120_000, seekAccel + 5_000);
+        long target = Math.max(0, Math.min(player.getDuration() - 2000, player.getCurrentPosition() + dir * seekAccel));
+        player.seekTo(target);
+        showInfo();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (panel.getVisibility() == View.VISIBLE) {
+            hidePanel();
+            return;
+        }
+        if (guide.getVisibility() == View.VISIBLE) {
+            hideGuide();
+            return;
+        }
+        if (infoVisible()) {
+            hideInfo();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    // ---------- ciclo de vida ----------
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        infoBar.post(tick);
+        if (liveMode) {
+            if (!channels.isEmpty()) playIndex(index);
+        } else if (current != null && current.url != null) {
+            long resume = current.skey == null ? 0 : Db.get(this).resumePos(current.skey);
+            if (player != null && player.getCurrentPosition() > 0) resume = player.getCurrentPosition();
+            start(current, resume > 0 ? resume : C.TIME_UNSET);
+            bindInfo(current);
+            showInfo();
+            if (resume > 0) {
+                spinner.setText("Retomando de " + clock(resume));
+            }
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        infoBar.removeCallbacks(tick);
+        saveProgress(false);
+        // TV com pouca RAM: libera o decodificador e a rede assim que sai da tela.
+        if (player != null) {
+            player.removeListener(listener);
+            player.release();
+            player = null;
+        }
+        if (session != null) {
+            session.setActive(false);
+            session.release();
+            session = null;
+        }
+    }
+}

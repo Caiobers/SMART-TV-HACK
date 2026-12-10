@@ -1,0 +1,184 @@
+package com.lumen.play.util;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.util.LruCache;
+import android.widget.ImageView;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.util.HashSet;
+import java.util.Set;
+
+/**
+ * Capas e logotipos sem bibliotecas: baixa uma vez, guarda em disco (cache do app, até ~60 MB)
+ * e mantém só o que está na tela num cache de memória pequeno, decodificado no tamanho do card (RGB_565).
+ */
+public final class Images {
+    private Images() {}
+
+    public interface Callback { void done(Bitmap b); }
+
+    private static final LruCache<String, Bitmap> MEM = new LruCache<String, Bitmap>(10 * 1024 * 1024) {
+        @Override
+        protected int sizeOf(String key, Bitmap value) { return value.getByteCount(); }
+    };
+    /** Endereços que falharam nesta sessão (não tenta de novo a cada rolagem). */
+    private static final Set<String> FAILED = new HashSet<>();
+    private static final long DISK_MAX = 60L * 1024 * 1024;
+    private static volatile boolean trimmed;
+
+    public static void clearMemory() { MEM.evictAll(); }
+
+    /** Carrega na ImageView (some se a URL for nula/ruim, deixando a arte de fundo do card). */
+    public static void load(ImageView iv, String url, int w, int h) {
+        iv.setTag(url);
+        if (url == null || url.isEmpty()) {
+            iv.setImageDrawable(null);
+            return;
+        }
+        Bitmap hit = MEM.get(key(url, w, h));
+        if (hit != null) {
+            iv.setImageBitmap(hit);
+            iv.setAlpha(1f);
+            return;
+        }
+        iv.setImageDrawable(null);
+        get(iv.getContext(), url, w, h, b -> {
+            if (b != null && url.equals(iv.getTag())) {
+                iv.setImageBitmap(b);
+                iv.setAlpha(0f);
+                iv.animate().alpha(1f).setDuration(220).start();
+            }
+        });
+    }
+
+    /** Busca em segundo plano e entrega na thread principal (null se falhar). */
+    public static void get(Context ctx, String url, int w, int h, Callback cb) {
+        Context app = ctx.getApplicationContext();
+        String k = key(url, w, h);
+        Bitmap hit = MEM.get(k);
+        if (hit != null) {
+            cb.done(hit);
+            return;
+        }
+        synchronized (FAILED) {
+            if (FAILED.contains(url)) {
+                cb.done(null);
+                return;
+            }
+        }
+        Bg.run(() -> {
+            Bitmap b = null;
+            try {
+                byte[] data = bytes(app, url);
+                if (data != null) b = decode(data, w, h);
+            } catch (Exception | OutOfMemoryError ignored) {
+                // sem imagem: o card fica com a arte gerada
+            }
+            if (b != null) MEM.put(k, b);
+            else synchronized (FAILED) { FAILED.add(url); }
+            final Bitmap fb = b;
+            Bg.ui(() -> cb.done(fb));
+        });
+    }
+
+    private static String key(String url, int w, int h) { return w + "x" + h + "|" + url; }
+
+    private static File dir(Context c) {
+        File d = new File(c.getCacheDir(), "img");
+        if (!d.isDirectory()) d.mkdirs();
+        return d;
+    }
+
+    private static byte[] bytes(Context c, String url) throws IOException {
+        File f = new File(dir(c), Integer.toHexString(url.hashCode()) + "_" + url.length());
+        if (f.isFile() && f.length() > 0) {
+            byte[] b = readAll(new FileInputStream(f), 8 * 1024 * 1024);
+            f.setLastModified(System.currentTimeMillis());
+            return b;
+        }
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return null;
+        HttpURLConnection conn = (HttpURLConnection) new java.net.URL(url).openConnection();
+        conn.setConnectTimeout(6000);
+        conn.setReadTimeout(10000);
+        conn.setInstanceFollowRedirects(true);
+        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 11) LumenPlay");
+        try {
+            if (conn.getResponseCode() >= 400) return null;
+            byte[] b = readAll(conn.getInputStream(), 6 * 1024 * 1024);
+            if (b != null && b.length > 0) {
+                try (FileOutputStream o = new FileOutputStream(f)) {
+                    o.write(b);
+                }
+                trim(c);
+            }
+            return b;
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private static byte[] readAll(InputStream in, int max) throws IOException {
+        try {
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                bo.write(buf, 0, n);
+                if (bo.size() > max) return null;
+            }
+            return bo.toByteArray();
+        } finally {
+            in.close();
+        }
+    }
+
+    /** Uma vez por sessão: apaga as imagens mais antigas se o cache em disco passar do limite. */
+    private static void trim(Context c) {
+        if (trimmed) return;
+        trimmed = true;
+        File[] fs = dir(c).listFiles();
+        if (fs == null) return;
+        long total = 0;
+        for (File f : fs) total += f.length();
+        if (total <= DISK_MAX) return;
+        java.util.Arrays.sort(fs, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+        for (File f : fs) {
+            if (total <= DISK_MAX * 3 / 4) break;
+            total -= f.length();
+            f.delete();
+        }
+    }
+
+    private static Bitmap decode(byte[] data, int w, int h) {
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(data, 0, data.length, o);
+        if (o.outWidth <= 0) return null;
+        int s = 1;
+        while (o.outWidth / (s * 2) >= w && o.outHeight / (s * 2) >= h) s *= 2;
+        BitmapFactory.Options o2 = new BitmapFactory.Options();
+        o2.inSampleSize = s;
+        o2.inPreferredConfig = "image/png".equals(o.outMimeType) ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
+        return BitmapFactory.decodeByteArray(data, 0, data.length, o2);
+    }
+
+    /** Cor média da imagem, levemente saturada (iluminação ambiente). */
+    public static int ambient(Bitmap b) {
+        Bitmap one = Bitmap.createScaledBitmap(b, 1, 1, true);
+        int c = one.getPixel(0, 0);
+        if (one != b) one.recycle();
+        float[] hsv = new float[3];
+        android.graphics.Color.colorToHSV(c, hsv);
+        hsv[1] = Math.min(1f, hsv[1] * 1.4f + 0.1f);
+        hsv[2] = Math.max(0.55f, hsv[2]);
+        return android.graphics.Color.HSVToColor(hsv);
+    }
+}

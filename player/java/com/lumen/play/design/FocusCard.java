@@ -72,27 +72,55 @@ public class FocusCard extends FrameLayout {
     @Override
     protected void onFocusChanged(boolean focused, int direction, Rect previous) {
         super.onFocusChanged(focused, direction, previous);
-        float s = focused ? focusScale : 1f;
-        animate().scaleX(s).scaleY(s).translationZ(focused ? Theme.dp(20) : 0f)
-                .setDuration(Theme.DUR).setInterpolator(focused ? Theme.SPRING : Theme.OUT).start();
+        setActive(focused);
+    }
+
+    private boolean active;
+
+    /**
+     * Liga/desliga o visual de foco. Chamado pelo foco normal ou, em grades/listas recicladas
+     * (GridView), pela seleção do item.
+     */
+    public void setActive(boolean on) {
+        if (on == active) return;
+        active = on;
+        float s = on ? focusScale : 1f;
+        animate().scaleX(s).scaleY(s).translationZ(on ? Theme.dp(20) : 0f)
+                .setDuration(Theme.DUR).setInterpolator(on ? Theme.SPRING : Theme.OUT).start();
         if (art != null) {
-            float a = focused ? 1.045f : 1f;
+            float a = on ? 1.045f : 1f;
             art.animate().scaleX(a).scaleY(a).setDuration(Theme.DUR_SLOW).setInterpolator(Theme.OUT).start();
         }
         if (va != null) va.cancel();
-        va = ValueAnimator.ofFloat(amt, focused ? 1f : 0f);
+        va = ValueAnimator.ofFloat(amt, on ? 1f : 0f);
         va.setDuration(Theme.DUR);
         va.setInterpolator(Theme.OUT);
         va.addUpdateListener(an -> setAmt((Float) an.getAnimatedValue()));
         va.start();
-        if (onFocus != null) onFocus.onFocusChange(this, focused);
+        if (onFocus != null) onFocus.onFocusChange(this, on);
+    }
+
+    /** Volta ao estado de repouso sem animar (reciclagem de células). */
+    public void reset() {
+        active = false;
+        animate().cancel();
+        if (va != null) va.cancel();
+        setScaleX(1f);
+        setScaleY(1f);
+        setTranslationZ(0f);
+        if (art != null) {
+            art.animate().cancel();
+            art.setScaleX(1f);
+            art.setScaleY(1f);
+        }
+        setAmt(0f);
     }
 
     @Override
     public void setPressed(boolean pressed) {
         boolean was = isPressed();
         super.setPressed(pressed);
-        if (pressed != was && isFocused()) {
+        if (pressed != was && active) {
             float s = pressed ? focusScale * Theme.SCALE_PRESS : focusScale;
             animate().scaleX(s).scaleY(s).setDuration(Theme.DUR_FAST).setInterpolator(Theme.OUT).start();
         }
