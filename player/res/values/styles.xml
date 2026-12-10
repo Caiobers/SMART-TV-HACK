@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Lumen Play</string>
+    <string name="app_name">Holos TV</string>
 
     <style name="Play.Main" parent="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
         <item name="android:windowBackground">@drawable/bg</item>

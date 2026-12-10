@@ -4,13 +4,16 @@ import android.content.Context;
 import android.text.format.DateUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.lumen.play.data.Db;
+import com.lumen.play.data.Prefs;
 import com.lumen.play.data.Profiles;
+import com.lumen.play.data.Users;
 import com.lumen.play.data.Store;
 import com.lumen.play.design.GlassButton;
 import com.lumen.play.design.GlassField;
@@ -50,10 +53,15 @@ public final class SettingsScreen implements Screen {
         col.setClipToPadding(false);
         holder.addView(col, new FrameLayout.LayoutParams(Theme.dp(620), -2, Gravity.CENTER_HORIZONTAL));
 
+        buildUsers();
         buildAccount();
         buildProfiles();
         buildForm();
         buildPlayback();
+        buildLanguage();
+        buildSubtitles();
+        buildParental();
+        buildHistory();
         buildNotebook();
         status = Theme.text(c, "", Theme.T_BODY, Theme.TEXT2, Theme.MED);
         status.setSingleLine(false);
@@ -107,7 +115,7 @@ public final class SettingsScreen implements Screen {
         countsText = Theme.text(c, "", Theme.T_BODY, Theme.TEXT2, Theme.REG);
         accountPanel.addView(countsText, lp(-1, 6));
         LinearLayout r = row();
-        refresh = new GlassButton(c, "Atualizar agora");
+        refresh = new GlassButton(c, "Atualizar dados");
         change = new GlassButton(c, "Trocar lista");
         addButton(r, refresh);
         addButton(r, change);
@@ -117,6 +125,295 @@ public final class SettingsScreen implements Screen {
             formPanel.setVisibility(View.VISIBLE);
             (xtreamMode ? server : m3u).requestFocus();
         });
+    }
+
+    // ---------- opções em pílulas ----------
+
+    /** Linha "rótulo + pílulas"; a escolhida ganha ✓. */
+    private void choice(LinearLayout p, String label, String[] options, int selected, java.util.function.IntConsumer pick) {
+        TextView l = Theme.text(c, label, Theme.T_CAPTION + 1, Theme.TEXT2, Theme.SEMI);
+        p.addView(l, lp(-2, 16));
+        LinearLayout r = row();
+        GlassButton[] bs = new GlassButton[options.length];
+        for (int i = 0; i < options.length; i++) {
+            final int idx = i;
+            GlassButton b = chip(options[i]);
+            bs[i] = b;
+            b.setOnClickListener(v -> {
+                for (int k = 0; k < bs.length; k++) mark(bs[k], options[k], k == idx);
+                pick.accept(idx);
+            });
+            mark(b, options[i], i == selected);
+            LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-2, -2);
+            if (i > 0) bl.leftMargin = Theme.dp(10);
+            r.addView(b, bl);
+        }
+        p.addView(r, lp(-2, 8));
+    }
+
+    private GlassButton chip(String label) {
+        GlassButton b = new GlassButton(c, label);
+        b.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, Theme.T_BODY);
+        b.setPadding(Theme.dp(18), Theme.dp(10), Theme.dp(18), Theme.dp(10));
+        return b;
+    }
+
+    private static void mark(GlassButton b, String label, boolean on) {
+        b.setText(on ? "\u2713\u2002" + label : label);
+        b.setAlpha(on ? 1f : 0.72f);
+    }
+
+    private TextView note(LinearLayout p, String text) {
+        TextView t = Theme.text(c, text, Theme.T_CAPTION + 1, Theme.TEXT3, Theme.REG);
+        t.setSingleLine(false);
+        t.setLineSpacing(Theme.dp(2), 1f);
+        p.addView(t, lp(-1, 8));
+        return t;
+    }
+
+    // ---------- pessoas ----------
+
+    private LinearLayout usersPanel;
+    private boolean confirmUserRemove;
+
+    private void buildUsers() {
+        usersPanel = panel("Quem está assistindo", "Pessoas");
+        fillUsers();
+    }
+
+    private void fillUsers() {
+        while (usersPanel.getChildCount() > 2) usersPanel.removeViewAt(2);
+        note(usersPanel, "Cada pessoa tem sua Minha Lista, canais favoritos e Continuar Assistindo.");
+        String active = Users.active(c);
+        LinearLayout r = row();
+        for (String id : Users.all(c)) {
+            boolean on = id.equals(active);
+            GlassButton b = chip(Users.name(c, id));
+            mark(b, Users.name(c, id), on);
+            b.setOnClickListener(v -> {
+                if (id.equals(Users.active(c))) return;
+                Users.setActive(c, id);
+                host.hint("Agora é " + Users.name(c, id) + " assistindo.");
+                host.refreshAll();
+            });
+            addButton(r, b);
+        }
+        usersPanel.addView(r, lp(-2, 16));
+
+        GlassField name = new GlassField(c, "Nome", false);
+        name.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        usersPanel.addView(name, lp(-1, 16));
+        LinearLayout a = row();
+        GlassButton rename = chip("Renomear " + Users.name(c, active));
+        rename.setOnClickListener(v -> {
+            if (name.value().isEmpty()) {
+                name.requestFocus();
+                host.hint("Digite o novo nome no campo acima.");
+                return;
+            }
+            Users.rename(c, Users.active(c), name.value());
+            host.refreshAll();
+        });
+        GlassButton add = chip("+ Adicionar pessoa");
+        add.setOnClickListener(v -> {
+            String id = Users.add(c, name.value());
+            host.hint(Users.name(c, id) + " foi adicionada. Escolha quem está assistindo acima.");
+            host.refreshAll();
+        });
+        addButton(a, rename);
+        addButton(a, add);
+        if (Users.all(c).size() > 1) {
+            GlassButton del = chip("Remover " + Users.name(c, active));
+            del.setOnClickListener(v -> {
+                if (!confirmUserRemove) {
+                    confirmUserRemove = true;
+                    del.setText("Toque de novo para remover");
+                    host.hint("Apaga a Minha Lista e o histórico dessa pessoa.");
+                    del.postDelayed(() -> confirmUserRemove = false, 5000);
+                    return;
+                }
+                confirmUserRemove = false;
+                Users.remove(c, Users.active(c));
+                host.refreshAll();
+            });
+            addButton(a, del);
+        }
+        usersPanel.addView(a, lp(-2, 12));
+        choice(usersPanel, "Perguntar \"Quem está assistindo?\" ao abrir", new String[] {"Sim", "Não"},
+                Users.askOnStart(c) || Users.all(c).size() < 2 ? 0 : 1, i -> Users.setAskOnStart(c, i == 0));
+    }
+
+    // ---------- idioma ----------
+
+    private void buildLanguage() {
+        LinearLayout p = panel("Idioma", "Áudio e legendas");
+        note(p, "O app é em português. Aqui você escolhe o idioma preferido quando o filme, a série ou o canal "
+                + "tiver mais de uma faixa de áudio ou legenda.");
+        choice(p, "Áudio", Prefs.LANG_NAMES, Prefs.audioLang(c), i -> Prefs.set(c, "audio_lang", i));
+        choice(p, "Legendas", Prefs.LANG_NAMES, Prefs.subLang(c), i -> Prefs.set(c, "sub_lang", i));
+        choice(p, "Ligar legendas sozinhas", new String[] {"Não", "Sim"}, Prefs.subsAuto(c) ? 1 : 0,
+                i -> Prefs.setSubsAuto(c, i == 1));
+    }
+
+    // ---------- legendas ----------
+
+    private TextView subSample;
+
+    private void buildSubtitles() {
+        LinearLayout p = panel("Legendas", "Aparência");
+        FrameLayout box = new FrameLayout(c);
+        box.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[] {0xFF2B3A55, 0xFF5B3A2E}));
+        box.setClipToOutline(true);
+        box.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, android.graphics.Outline o) {
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), Theme.dp(14));
+            }
+        });
+        subSample = Theme.text(c, "Assim fica a legenda no player.", Theme.T_TITLE, Theme.TEXT, Theme.SEMI);
+        subSample.setGravity(Gravity.CENTER);
+        subSample.setPadding(Theme.dp(10), Theme.dp(4), Theme.dp(10), Theme.dp(4));
+        FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+        sl.bottomMargin = Theme.dp(16);
+        box.addView(subSample, sl);
+        p.addView(box, new LinearLayout.LayoutParams(-1, Theme.dp(120)) {{ topMargin = Theme.dp(14); }});
+        choice(p, "Cor", Prefs.SUB_COLORS, Prefs.subColor(c), i -> { Prefs.set(c, "sub_color", i); styleSample(); });
+        choice(p, "Tamanho", Prefs.SUB_SIZES, Prefs.subSize(c), i -> { Prefs.set(c, "sub_size", i); styleSample(); });
+        choice(p, "Fonte", Prefs.SUB_FONTS, Prefs.subFont(c), i -> { Prefs.set(c, "sub_font", i); styleSample(); });
+        choice(p, "Fundo", Prefs.SUB_BGS, Prefs.subBg(c), i -> { Prefs.set(c, "sub_bg", i); styleSample(); });
+        styleSample();
+    }
+
+    private void styleSample() {
+        subSample.setTextColor(Prefs.subColorValue(c));
+        subSample.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, Prefs.subSizeSp(c));
+        subSample.setTypeface(Prefs.subTypeface(c));
+        int bg = Prefs.subBg(c);
+        subSample.setBackground(bg == 1 ? Theme.round(0xB3000000, 8) : null);
+        subSample.setShadowLayer(bg == 0 ? Theme.dp(5) : 0, 0, bg == 0 ? Theme.dp(1.5f) : 0, 0xFF000000);
+    }
+
+    // ---------- controle parental ----------
+
+    private LinearLayout parentalPanel;
+
+    private void buildParental() {
+        parentalPanel = panel("Controle parental", "Conteúdo adulto");
+        fillParental();
+    }
+
+    private void fillParental() {
+        while (parentalPanel.getChildCount() > 2) parentalPanel.removeViewAt(2);
+        boolean on = Prefs.parentalOn(c), locked = Prefs.locked(c);
+        note(parentalPanel, !on ? "Desligado. Ao criar um PIN, categorias adultas (+18, XXX, Adultos…) somem de todas as abas, "
+                + "da busca e do Início."
+                : locked ? "Ligado: o conteúdo adulto está escondido."
+                : "Desbloqueado até você fechar o app.");
+        LinearLayout r = row();
+        if (!on) {
+            GlassButton create = chip("Criar PIN e ativar");
+            create.setOnClickListener(v -> newPin());
+            addButton(r, create);
+        } else {
+            GlassButton toggle = chip(locked ? "Desbloquear (até fechar o app)" : "Bloquear agora");
+            toggle.setOnClickListener(v -> {
+                if (!Prefs.locked(c)) {
+                    Prefs.lock();
+                    afterParental("Conteúdo adulto escondido.");
+                    return;
+                }
+                host.askPin("Digite o PIN", null, pin -> {
+                    if (!Prefs.checkPin(c, pin)) return false;
+                    Prefs.unlock();
+                    host.closePopup();
+                    afterParental("Desbloqueado até fechar o app.");
+                    return true;
+                });
+            });
+            GlassButton change = chip("Trocar PIN");
+            change.setOnClickListener(v -> host.askPin("PIN atual", null, pin -> {
+                if (!Prefs.checkPin(c, pin)) return false;
+                host.closePopup();
+                newPin();
+                return true;
+            }));
+            GlassButton off = chip("Desativar");
+            off.setOnClickListener(v -> host.askPin("Digite o PIN para desativar", null, pin -> {
+                if (!Prefs.checkPin(c, pin)) return false;
+                Prefs.setPin(c, "");
+                host.closePopup();
+                afterParental("Controle parental desativado.");
+                return true;
+            }));
+            addButton(r, toggle);
+            addButton(r, change);
+            addButton(r, off);
+        }
+        parentalPanel.addView(r, lp(-2, 16));
+    }
+
+    private void newPin() {
+        final String[] first = {null};
+        final PinScreen[] ref = {null};
+        ref[0] = host.askPin("Crie um PIN de 4 dígitos", "Ele será pedido para ver conteúdo adulto.", pin -> {
+            if (first[0] == null) {
+                first[0] = pin;
+                ref[0].setSubtitle("Digite de novo para confirmar.");
+                return true; // fica aberto: setSubtitle limpou os dígitos
+            }
+            if (!first[0].equals(pin)) {
+                first[0] = null;
+                ref[0].setSubtitle("Os PINs não bateram. Crie de novo.");
+                return true;
+            }
+            Prefs.setPin(c, pin);
+            host.closePopup();
+            afterParental("Controle parental ativado.");
+            return true;
+        });
+    }
+
+    private void afterParental(String msg) {
+        host.hint(msg);
+        fillParental();
+        host.refreshAll();
+        root.post(() -> {
+            if (parentalPanel.getChildCount() > 3) {
+                View v = ((ViewGroup) parentalPanel.getChildAt(3)).getChildAt(0);
+                if (v != null) v.requestFocus();
+            }
+        });
+    }
+
+    // ---------- histórico ----------
+
+    private void buildHistory() {
+        LinearLayout p = panel("Histórico", "Limpar histórico");
+        note(p, "Apaga só o histórico de quem está assistindo agora. Favoritos e Minha Lista não mudam.");
+        LinearLayout r = row();
+        String[][] opts = {{"Filmes", Db.VOD}, {"Séries", Db.EPISODE}, {"Canais", Db.LIVE}};
+        for (String[] o : opts) {
+            GlassButton b = chip(o[0]);
+            b.setOnClickListener(v -> Bg.run(() -> {
+                Db.get(c).clearHistory(o[1]);
+                Bg.ui(() -> {
+                    host.hint("Histórico de " + o[0].toLowerCase() + " apagado (" + Users.name(c, Users.active(c)) + ").");
+                    host.refreshAll();
+                });
+            }));
+            addButton(r, b);
+        }
+        GlassButton all = chip("Tudo");
+        all.setOnClickListener(v -> Bg.run(() -> {
+            Db.get(c).clearHistory(Db.VOD, Db.EPISODE, Db.LIVE);
+            Bg.ui(() -> {
+                host.hint("Histórico apagado (" + Users.name(c, Users.active(c)) + ").");
+                host.refreshAll();
+            });
+        }));
+        addButton(r, all);
+        p.addView(r, lp(-2, 16));
     }
 
     // ---------- várias listas ----------
@@ -338,7 +635,25 @@ public final class SettingsScreen implements Screen {
 
     @Override public void onHide() {}
 
-    @Override public void onCatalogChanged() { refreshState(); }
+    @Override
+    public void onCatalogChanged() {
+        refreshState();
+        View f = root.findFocus();
+        boolean inUsers = f != null && isIn(usersPanel, f);
+        fillUsers();
+        if (inUsers && usersPanel.getChildCount() > 3) {
+            View first = ((ViewGroup) usersPanel.getChildAt(3)).getChildAt(0);
+            if (first != null) first.requestFocus();
+        }
+    }
+
+    private static boolean isIn(View parent, View v) {
+        while (v != null) {
+            if (v == parent) return true;
+            v = v.getParent() instanceof View ? (View) v.getParent() : null;
+        }
+        return false;
+    }
 
     @Override
     public void onSyncProgress(String s, boolean running) {

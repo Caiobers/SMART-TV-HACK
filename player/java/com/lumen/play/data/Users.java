@@ -1,0 +1,89 @@
+package com.lumen.play.data;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Pessoas da casa ("Quem está assistindo?"). Cada uma tem sua Minha Lista, canais favoritos
+ * e Continuar Assistindo, em todas as listas IPTV. Valem para a TV inteira.
+ */
+public final class Users {
+    private Users() {}
+
+    /** Criados na primeira abertura; dá para renomear, adicionar e remover em Ajustes. */
+    private static final String[] DEFAULTS = {"Caio", "Luana"};
+    public static final int[] COLORS = {0xFF0A84FF, 0xFFFF375F, 0xFF30D158, 0xFFFF9F0A, 0xFFBF5AF2, 0xFF64D2FF};
+
+    private static SharedPreferences sp(Context c) {
+        SharedPreferences p = c.getApplicationContext().getSharedPreferences("users", Context.MODE_PRIVATE);
+        if (!p.contains("ids")) {
+            SharedPreferences.Editor e = p.edit();
+            StringBuilder ids = new StringBuilder();
+            for (int i = 0; i < DEFAULTS.length; i++) {
+                String id = "u" + (i + 1);
+                if (ids.length() > 0) ids.append(',');
+                ids.append(id);
+                e.putString("name_" + id, DEFAULTS[i]).putInt("color_" + id, i % COLORS.length);
+            }
+            e.putString("ids", ids.toString()).putInt("next", DEFAULTS.length + 1).putString("active", "u1").commit();
+        }
+        return p;
+    }
+
+    public static List<String> all(Context c) {
+        return new ArrayList<>(Arrays.asList(sp(c).getString("ids", "u1").split(",")));
+    }
+
+    public static String active(Context c) { return sp(c).getString("active", "u1"); }
+
+    public static void setActive(Context c, String id) { sp(c).edit().putString("active", id).commit(); }
+
+    public static String name(Context c, String id) { return sp(c).getString("name_" + id, "Usuário"); }
+
+    public static int color(Context c, String id) { return COLORS[sp(c).getInt("color_" + id, 0) % COLORS.length]; }
+
+    public static void rename(Context c, String id, String name) {
+        if (name == null || name.trim().isEmpty()) return;
+        sp(c).edit().putString("name_" + id, name.trim()).commit();
+    }
+
+    public static String add(Context c, String name) {
+        SharedPreferences p = sp(c);
+        int next = p.getInt("next", 3);
+        String id = "u" + next;
+        List<String> ids = all(c);
+        ids.add(id);
+        p.edit().putInt("next", next + 1).putString("ids", join(ids))
+                .putString("name_" + id, name == null || name.trim().isEmpty() ? "Pessoa " + next : name.trim())
+                .putInt("color_" + id, (next - 1) % COLORS.length).commit();
+        return id;
+    }
+
+    /** Remove a pessoa (e os favoritos/histórico dela na lista ativa). Sempre sobra pelo menos uma. */
+    public static void remove(Context c, String id) {
+        List<String> ids = all(c);
+        if (ids.size() <= 1 || !ids.remove(id)) return;
+        SharedPreferences.Editor e = sp(c).edit().putString("ids", join(ids)).remove("name_" + id).remove("color_" + id);
+        if (id.equals(active(c))) e.putString("active", ids.get(0));
+        e.commit();
+        Db.get(c).clearUser(id);
+    }
+
+    /** Pergunta "Quem está assistindo?" ao abrir (padrão: sim, se houver mais de uma pessoa). */
+    public static boolean askOnStart(Context c) { return sp(c).getBoolean("ask", true) && all(c).size() > 1; }
+
+    public static void setAskOnStart(Context c, boolean on) { sp(c).edit().putBoolean("ask", on).apply(); }
+
+    private static String join(List<String> ids) {
+        StringBuilder sb = new StringBuilder();
+        for (String s : ids) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(s);
+        }
+        return sb.toString();
+    }
+}

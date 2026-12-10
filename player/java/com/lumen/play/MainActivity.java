@@ -13,7 +13,9 @@ import com.lumen.play.data.Db;
 import com.lumen.play.data.Epg;
 import com.lumen.play.data.Media;
 import com.lumen.play.data.Profiles;
+import com.lumen.play.data.Prefs;
 import com.lumen.play.data.Store;
+import com.lumen.play.data.Users;
 import com.lumen.play.data.Sync;
 import com.lumen.play.design.Ambient;
 import com.lumen.play.design.NavBar;
@@ -22,6 +24,8 @@ import com.lumen.play.screens.CatalogScreen;
 import com.lumen.play.screens.HomeScreen;
 import com.lumen.play.screens.LiveScreen;
 import com.lumen.play.screens.SearchScreen;
+import com.lumen.play.screens.WhoScreen;
+import com.lumen.play.screens.PinScreen;
 import com.lumen.play.screens.Screen;
 import com.lumen.play.screens.SeriesScreen;
 import com.lumen.play.screens.SettingsScreen;
@@ -83,6 +87,35 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
             refreshGuide(false);
         }
         handleIntent(getIntent());
+        if (b == null && !getIntent().getBooleanExtra("sameUser", false) && !getIntent().getBooleanExtra("configured", false)
+                && Users.askOnStart(this) && Store.configured(this)) chooseUser();
+    }
+
+    @Override
+    public PinScreen askPin(String title, String subtitle, PinScreen.Listener l) {
+        PinScreen p = new PinScreen(this, title, subtitle, l, this::closeOverlay);
+        showOverlay(p);
+        return p;
+    }
+
+    @Override
+    public void closePopup() { closeOverlay(); }
+
+    @Override
+    public void refreshAll() {
+        for (Screen s : screens) if (s != null) s.onCatalogChanged();
+    }
+
+    /** "Quem está assistindo?" Trocar de pessoa recarrega favoritos, Minha Lista e Continuar Assistindo. */
+    @Override
+    public void chooseUser() {
+        showOverlay(new WhoScreen(this, id -> {
+            boolean changed = !id.equals(Users.active(this));
+            Users.setActive(this, id);
+            closeOverlay();
+            if (changed) for (Screen s : screens) if (s != null) s.onCatalogChanged();
+            hint("Olá, " + Users.name(this, id) + "!");
+        }));
     }
 
     @Override
@@ -276,7 +309,8 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     /** Recria a casca inteira com os dados da lista ativa (telas, fileiras e banco). */
     private void restart() {
         syncStatus = "";
-        Intent i = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK);
+        Intent i = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra("sameUser", true);
         startActivity(i);
         overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
         finish();
@@ -298,9 +332,13 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
 
     @Override
     public void openSeries(Media m) {
+        showOverlay(new SeriesScreen(this, this, m));
+    }
+
+    private void showOverlay(Screen s) {
         closeOverlay();
         overlayReturnFocus = getCurrentFocus();
-        overlay = new SeriesScreen(this, this, m);
+        overlay = s;
         View v = overlay.view();
         root.addView(v, root.indexOfChild(hud), new FrameLayout.LayoutParams(-1, -1));
         v.setAlpha(0f);
@@ -327,6 +365,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
             event.startTracking();
             return true;
         }
+        if (overlay instanceof PinScreen && ((PinScreen) overlay).onKey(event)) return true;
         if (overlay == null && current instanceof SearchScreen && ((SearchScreen) current).onKey(event)) return true;
         return super.onKeyDown(keyCode, event);
     }
@@ -373,5 +412,12 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     protected void onPause() {
         super.onPause();
         if (current != null) current.onHide();
+    }
+
+    @Override
+    protected void onDestroy() {
+        // Desbloqueio do controle parental vale só até fechar o app.
+        if (isFinishing()) Prefs.lock();
+        super.onDestroy();
     }
 }

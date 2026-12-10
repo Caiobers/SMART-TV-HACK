@@ -44,6 +44,7 @@ import androidx.media3.extractor.DefaultExtractorsFactory;
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
 
 import com.lumen.play.data.Db;
+import com.lumen.play.data.Prefs;
 import com.lumen.play.data.Epg;
 import com.lumen.play.data.Media;
 import com.lumen.play.data.Store;
@@ -51,6 +52,7 @@ import com.lumen.play.data.Sync;
 import com.lumen.play.design.Cards;
 import com.lumen.play.design.Theme;
 import com.lumen.play.util.Bg;
+import com.lumen.play.util.Playback;
 import com.lumen.play.util.Images;
 
 import java.text.SimpleDateFormat;
@@ -104,6 +106,7 @@ public final class PlayerActivity extends Activity {
     private int retries;
     private long seekAccel;
     private float videoRatio = 16f / 9f;
+    private TextView keysHint;
 
     /** Só um player por vez (RAM): um novo fecha o que estiver no miniplayer. */
     private static PlayerActivity live;
@@ -181,7 +184,7 @@ public final class PlayerActivity extends Activity {
         subs = Theme.text(this, "", Theme.T_TITLE, Theme.TEXT, Theme.SEMI);
         subs.setSingleLine(false);
         subs.setGravity(Gravity.CENTER);
-        subs.setShadowLayer(Theme.dp(4), 0, Theme.dp(1), 0xFF000000);
+        applySubStyle();
         subs.setPadding(Theme.dp(10), Theme.dp(4), Theme.dp(10), Theme.dp(4));
         FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         sl.bottomMargin = Theme.dp(44);
@@ -255,6 +258,10 @@ public final class PlayerActivity extends Activity {
         LinearLayout.LayoutParams prl = new LinearLayout.LayoutParams(-1, -2);
         prl.topMargin = Theme.dp(20);
         infoBar.addView(prog, prl);
+        keysHint = Theme.text(this, "", Theme.T_CAPTION, Theme.TEXT2, Theme.MED);
+        LinearLayout.LayoutParams kl = new LinearLayout.LayoutParams(-2, -2);
+        kl.topMargin = Theme.dp(14);
+        infoBar.addView(keysHint, kl);
         root.addView(infoBar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
         // Guia rápido de canais (gaveta à esquerda, sem sair do vídeo).
@@ -361,22 +368,17 @@ public final class PlayerActivity extends Activity {
 
     private void ensurePlayer() {
         if (player != null) return;
-        http = new DefaultHttpDataSource.Factory()
-                .setUserAgent(Store.ua(this))
-                .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(12000)
-                .setReadTimeoutMs(20000);
+        http = Playback.http(this);
         // Buffer enxuto para TV com pouca RAM: 12–30 s, começa a tocar com 1,5 s.
-        DefaultLoadControl load = new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(12000, 30000, 1500, 3000)
-                .build();
-        DefaultRenderersFactory rf = new DefaultRenderersFactory(this).setEnableDecoderFallback(true);
-        player = new ExoPlayer.Builder(this, rf).setLoadControl(load).build();
+        player = Playback.create(this, false);
+        // Idiomas de Ajustes → Idioma (padrão: português). Legenda só liga sozinha se a pessoa pediu.
         player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
-                .setPreferredAudioLanguage("pt").setPreferredTextLanguage("pt").build());
+                .setPreferredAudioLanguage(Prefs.audioLangCode(this))
+                .setPreferredTextLanguage(Prefs.subLangCode(this))
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !Prefs.subsAuto(this)).build());
         player.setVideoSurfaceView(surface);
         player.addListener(listener);
-        session = new MediaSession(this, "LumenPlay");
+        session = new MediaSession(this, "HolosTV");
         session.setCallback(new MediaSession.Callback() {
             @Override public void onPlay() { if (player != null) player.play(); }
             @Override public void onPause() { if (player != null) player.pause(); }
@@ -386,22 +388,9 @@ public final class PlayerActivity extends Activity {
         session.setActive(true);
     }
 
-    private MediaSource source(String url, boolean hls) {
-        MediaItem item = new MediaItem.Builder().setUri(Uri.parse(url))
-                .setMimeType(hls ? MimeTypes.APPLICATION_M3U8 : null).build();
-        if (hls) return new HlsMediaSource.Factory(http).setAllowChunklessPreparation(true).createMediaSource(item);
-        // MPEG-TS de IPTV: aceita quadros-chave não-IDR e detecta unidades de acesso (abre mais rápido).
-        DefaultExtractorsFactory ex = new DefaultExtractorsFactory()
-                .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES
-                        | DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
-                .setConstantBitrateSeekingEnabled(true);
-        return new ProgressiveMediaSource.Factory(http, ex).createMediaSource(item);
-    }
+    private MediaSource source(String url, boolean hls) { return Playback.source(http, url, hls); }
 
-    private static boolean looksHls(String url) {
-        String u = url.toLowerCase(Locale.ROOT);
-        return u.contains(".m3u8") || u.contains("m3u8") || u.contains("/hls/");
-    }
+    private static boolean looksHls(String url) { return Playback.looksHls(url); }
 
     private void start(Media m, long posMs) {
         ensurePlayer();
@@ -424,11 +413,15 @@ public final class PlayerActivity extends Activity {
         bindInfo(m);
         showInfo();
         loadEpg(m);
+        // "Vistos recentemente" da TV ao Vivo (e "Limpar histórico · Canais" em Ajustes).
+        if (m.skey != null) Bg.run(() -> Db.get(this).saveHistory(m.skey, Db.LIVE, m.title, null, m.poster, m.url, 0, 0));
     }
 
     private void zap(int dir) { playIndex(index + dir); }
 
     private void bindInfo(Media m) {
+        keysHint.setText(liveMode ? "OK  Áudio e legendas      ↑ ↓  Trocar canal      ←  Lista de canais"
+                : "↓  Áudio e legendas      OK  Pausar      ← →  Voltar / avançar");
         liveTag.setVisibility(liveMode ? View.VISIBLE : View.GONE);
         infoNum.setText(liveMode && m.number > 0 ? "Canal " + m.number : "");
         infoTitle.setText(m.title);
@@ -536,7 +529,7 @@ public final class PlayerActivity extends Activity {
                 sb.append(cue.text);
             }
             subs.setText(sb);
-            subs.setBackgroundColor(sb.length() > 0 ? 0x80000000 : 0);
+            subs.setBackground(sb.length() > 0 && Prefs.subBg(PlayerActivity.this) == 1 ? Theme.round(0xB3000000, 8) : null);
         }
 
         @Override
@@ -772,7 +765,11 @@ public final class PlayerActivity extends Activity {
             case KeyEvent.KEYCODE_CHANNEL_DOWN:
                 if (liveMode) {
                     if (e.getRepeatCount() == 0) zap(code == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1);
-                } else showInfo();
+                } else if (e.getRepeatCount() == 0) {
+                    // Filmes/episódios: ↓ abre Áudio e legendas.
+                    if (code == KeyEvent.KEYCODE_DPAD_DOWN) showPanel();
+                    else showInfo();
+                }
                 return true;
             case KeyEvent.KEYCODE_DPAD_LEFT:
             case KeyEvent.KEYCODE_MEDIA_REWIND:
@@ -791,6 +788,8 @@ public final class PlayerActivity extends Activity {
                 return true;
             case KeyEvent.KEYCODE_MENU:
             case KeyEvent.KEYCODE_CAPTIONS:
+            case KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK:
+            case KeyEvent.KEYCODE_INFO:
                 return true;
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
             case KeyEvent.KEYCODE_MEDIA_PLAY:
@@ -810,7 +809,8 @@ public final class PlayerActivity extends Activity {
                 if ((e.getEventTime() - e.getDownTime()) > 600) {
                     showPanel();
                 } else if (liveMode) {
-                    if (infoVisible()) hideInfo();
+                    // Ao vivo: 1º OK mostra as informações; com elas na tela, OK abre Áudio e legendas.
+                    if (infoVisible()) showPanel();
                     else showInfo();
                 } else {
                     togglePause();
@@ -818,7 +818,12 @@ public final class PlayerActivity extends Activity {
                 return true;
             case KeyEvent.KEYCODE_MENU:
             case KeyEvent.KEYCODE_CAPTIONS:
+            case KeyEvent.KEYCODE_MEDIA_AUDIO_TRACK:
                 showPanel();
+                return true;
+            case KeyEvent.KEYCODE_INFO:
+                if (infoVisible()) hideInfo();
+                else showInfo();
                 return true;
             case KeyEvent.KEYCODE_DPAD_LEFT:
             case KeyEvent.KEYCODE_DPAD_RIGHT:
@@ -860,6 +865,16 @@ public final class PlayerActivity extends Activity {
             return;
         }
         super.onBackPressed();
+    }
+
+    /** Cor, tamanho, fonte e fundo da legenda (Ajustes → Legendas). */
+    private void applySubStyle() {
+        subs.setTextColor(Prefs.subColorValue(this));
+        subs.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, Prefs.subSizeSp(this));
+        subs.setTypeface(Prefs.subTypeface(this));
+        int bg = Prefs.subBg(this);
+        if (bg == 0) subs.setShadowLayer(Theme.dp(5), 0, Theme.dp(1.5f), 0xFF000000);
+        else subs.setShadowLayer(bg == 2 ? Theme.dp(2) : 0, 0, 0, 0xFF000000);
     }
 
     // ---------- miniplayer (PiP) ----------

@@ -1,4 +1,4 @@
-# Lumen Play: envia a SUA lista IPTV do notebook para a TV (mais facil que digitar com o controle).
+# Holos TV: envia a SUA lista IPTV do notebook para a TV (mais facil que digitar com o controle).
 # Nada fica salvo no notebook nem no GitHub: os dados vao direto para o app na TV, pelo ADB.
 #
 # Uso (pergunta tudo):           .\configurar-player.ps1
@@ -49,11 +49,11 @@ $ErrorActionPreference = 'Continue'
 Connect-Tv $Tv
 $installed = Invoke-Tv pm list packages $PlayPkg
 if ("$installed" -notmatch [regex]::Escape("package:$PlayPkg")) {
-    throw 'O Lumen Play ainda nao esta instalado na TV. Rode antes:  .\atualizar-player.ps1'
+    throw 'O Holos TV ainda nao esta instalado na TV. Rode antes:  .\atualizar-player.ps1'
 }
-Write-Host 'Enviando a lista para o Lumen Play...'
+Write-Host 'Enviando a lista para o Holos TV...'
 $res = Invoke-Tv am start -n "$PlayPkg/.ConfigActivity" @extras
 $res | Out-Host
 if ("$res" -match 'Error') { throw 'A TV recusou o envio (veja a mensagem acima).' }
-Write-Host 'Pronto: o Lumen Play abriu na TV e esta baixando sua lista (canais, filmes e series).' -ForegroundColor Green
+Write-Host 'Pronto: o Holos TV abriu na TV e esta baixando sua lista (canais, filmes e series).' -ForegroundColor Green
 Write-Host 'As capas e logos sao baixadas sozinhas conforme voce navega.'

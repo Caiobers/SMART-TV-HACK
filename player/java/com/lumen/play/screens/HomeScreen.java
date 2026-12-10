@@ -60,6 +60,8 @@ public final class HomeScreen implements Screen {
     private final java.util.Map<String, Shelf> shelves = new java.util.HashMap<>();
     private final java.util.Map<String, String> signatures = new java.util.HashMap<>();
     private boolean loading;
+    /** Destaques que estão na Minha Lista da pessoa ativa. */
+    private final java.util.Set<String> myList = new java.util.HashSet<>();
     private int heroIndex;
     private int heroH;
     private boolean shown;
@@ -164,7 +166,9 @@ public final class HomeScreen implements Screen {
                 host.hint("Exemplo: cadastre sua lista em Ajustes para assistir.");
                 return;
             }
-            host.playVod(featured.get(heroIndex));
+            Media fm = featured.get(heroIndex);
+            if (fm.kind == Media.SERIES) host.openSeries(fm);
+            else host.playVod(fm);
         });
         list.setOnClickListener(v -> {
             if (featured.isEmpty()) return;
@@ -174,8 +178,13 @@ public final class HomeScreen implements Screen {
                 return;
             }
             Bg.run(() -> {
-                boolean on = Db.get(c).toggleFav(m.skey, Db.VOD);
-                Bg.ui(() -> host.hint(on ? "＋  " + m.title + " na Minha Lista" : m.title + " saiu da Minha Lista"));
+                boolean on = Db.get(c).toggleFav(m.skey, m.kind == Media.SERIES ? Db.SERIES : Db.VOD);
+                Bg.ui(() -> {
+                    if (on) myList.add(m.skey);
+                    else myList.remove(m.skey);
+                    if (featured.get(heroIndex) == m) bindInfo(m);
+                    host.hint(on ? "＋  " + m.title + " na Minha Lista" : m.title + " saiu da Minha Lista");
+                });
             });
         });
         play.setOnKeyListener((v, code, e) -> {
@@ -245,10 +254,19 @@ public final class HomeScreen implements Screen {
             }
             List<Media> recent = db.list(db.recent(Db.VOD, 20));
             List<Media> ser = db.list(db.recent(Db.SERIES, 20));
-            List<Media> feat = new ArrayList<>(recent.subList(0, Math.min(6, recent.size())));
+            // Destaques: primeiro a Minha Lista da pessoa (filmes e séries), depois os recentes.
+            List<Media> feat = new ArrayList<>();
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (Media m : db.list(db.favorites(Db.VOD, 6))) if (seen.add(m.skey)) feat.add(m);
+            for (Media m : db.list(db.favorites(Db.SERIES, 4))) if (feat.size() < 8 && seen.add(m.skey)) feat.add(m);
+            for (Media m : recent) if (feat.size() < 8 && seen.add(m.skey)) feat.add(m);
+            final java.util.Set<String> mine = new java.util.HashSet<>();
+            for (Media m : feat) if (db.isFav(m.skey)) mine.add(m.skey);
             final List<Media> fchans = chans;
             Bg.ui(() -> {
                 loading = false;
+                myList.clear();
+                myList.addAll(mine);
                 real = !(cw.isEmpty() && fchans.isEmpty() && recent.isEmpty() && ser.isEmpty());
                 setShelf("cw", "Continuar Assistindo", cw, 0);
                 setShelf("ch", favChannels ? "Canais Favoritos" : "Canais", fchans, favChannels ? 1 : 2);
@@ -277,7 +295,7 @@ public final class HomeScreen implements Screen {
         final List<Media> list = featured;
         Bg.net(() -> {
             for (Media m : list) {
-                if (m.synopsis != null) continue;
+                if (m.synopsis != null || m.kind == Media.SERIES) continue;
                 try {
                     Sync.vodInfo(c, m);
                 } catch (Exception ignored) {
@@ -332,7 +350,7 @@ public final class HomeScreen implements Screen {
         }
         // Mantém a ordem das fileiras: continuar, canais, filmes, séries.
         int pos = 1;
-        String[] order = {"cw", "ch", "vod", "ser"};
+        String[] order = {"cw", "vod", "ser", "ch"};
         for (String k : order) {
             if (k.equals(key)) break;
             if (shelves.containsKey(k)) pos = content.indexOfChild(shelves.get(k)) + 1;
@@ -357,7 +375,7 @@ public final class HomeScreen implements Screen {
     }
 
     private void showHeroEmpty() {
-        eyebrow.setText(host.syncing() ? "BAIXANDO SUA LISTA" : "LUMEN PLAY");
+        eyebrow.setText(host.syncing() ? "BAIXANDO SUA LISTA" : "HOLOS TV");
         title.setText(host.syncing() ? "Quase lá…" : "Bem-vindo");
         synopsis.setText(host.syncing() ? host.syncStatus()
                 : "Seus filmes recentes aparecem aqui em destaque assim que a lista terminar de baixar.");
@@ -464,8 +482,12 @@ public final class HomeScreen implements Screen {
     }
 
     private void bindInfo(Media m) {
+        boolean mine = real && myList.contains(m.skey);
         eyebrow.setText(!real ? "EXEMPLO · CADASTRE SUA LISTA EM AJUSTES"
+                : mine ? "DA SUA MINHA LISTA"
                 : m.kind == Media.SERIES ? "SÉRIE EM DESTAQUE" : "ADICIONADO RECENTEMENTE");
+        list.setText(mine ? "✓ Na Minha Lista" : "+ Minha Lista");
+        play.setText(m.kind == Media.SERIES ? "▶ Ver episódios" : "▶ Assistir");
         title.setText(m.title);
         synopsis.setText(m.synopsis == null ? "" : m.synopsis);
         if (real && m.rating != null && m.badges.length == 0) m.badges = new String[] {"★ " + m.rating};

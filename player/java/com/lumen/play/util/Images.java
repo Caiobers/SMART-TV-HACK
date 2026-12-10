@@ -109,7 +109,7 @@ public final class Images {
         conn.setConnectTimeout(6000);
         conn.setReadTimeout(10000);
         conn.setInstanceFollowRedirects(true);
-        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 11) LumenPlay");
+        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 11) HolosTV");
         try {
             if (conn.getResponseCode() >= 400) return null;
             byte[] b = readAll(conn.getInputStream(), 6 * 1024 * 1024);

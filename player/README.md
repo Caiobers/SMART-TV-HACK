@@ -1,6 +1,6 @@
-# Lumen Play — player IPTV estilo Apple TV
+# Holos TV — player IPTV estilo Apple TV
 
-Cliente IPTV para a Android TV (Xtream Codes e M3U/M3U8), com o visual do app Apple TV ("Liquid Glass" escuro)
+Holos TV (pacote `com.lumen.play`, antes "Lumen Play"): cliente IPTV para a Android TV (Xtream Codes e M3U/M3U8), com o visual do app Apple TV ("Liquid Glass" escuro)
 e a estrutura do IPTV Plus. Mesmo repositório e mesmas ferramentas do launcher Lumen.
 
 **Estado atual (3ª entrega):** lista real (Xtream Codes ou M3U) no cache SQLite, capas e logos baixadas sozinhas,

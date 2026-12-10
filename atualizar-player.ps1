@@ -1,4 +1,4 @@
-# Lumen Play (player IPTV): baixa o codigo novo (git pull), compila e instala/atualiza na TV.
+# Holos TV (player IPTV): baixa o codigo novo (git pull), compila e instala/atualiza na TV.
 # Nao mexe no launcher nem congela nada. Uso:  .\atualizar-player.ps1     (ou -SemPull para nao baixar)
 param([string]$Tv, [switch]$SemPull)
 . "$PSScriptRoot\scripts\common.ps1"
@@ -25,8 +25,8 @@ if (-not (Test-Path $apk)) { throw 'Compilacao falhou.' }
 
 $ErrorActionPreference = 'Continue'
 Connect-Tv $Tv
-Write-Host 'Instalando o Lumen Play na TV...'
+Write-Host 'Instalando o Holos TV na TV...'
 & $Adb -s $Serial install -r $apk | Out-Host
 if ($LASTEXITCODE -ne 0) { throw 'Falha na instalacao.' }
 Invoke-Tv am start -n "$PlayPkg/$PlayPkg.MainActivity" | Out-Null
-Write-Host 'Pronto: o Lumen Play foi instalado e aberto na TV.' -ForegroundColor Green
+Write-Host 'Pronto: o Holos TV foi instalado e aberto na TV.' -ForegroundColor Green

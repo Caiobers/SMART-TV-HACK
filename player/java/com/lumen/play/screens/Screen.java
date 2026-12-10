@@ -35,6 +35,14 @@ public interface Screen {
         void switchProfile(String id);
         /** Apaga a lista ativa e volta para outra. */
         void removeProfile();
+        /** Mostra "Quem está assistindo?". */
+        void chooseUser();
+        /** Pede um PIN de 4 dígitos. O listener devolve true para fechar. */
+        PinScreen askPin(String title, String subtitle, PinScreen.Listener l);
+        /** Fecha a janela sobreposta (PIN, série…). */
+        void closePopup();
+        /** Recarrega todas as abas (troca de pessoa, controle parental, histórico). */
+        void refreshAll();
     }
 
     View view();

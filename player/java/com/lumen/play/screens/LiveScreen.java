@@ -56,13 +56,14 @@ public final class LiveScreen implements Screen {
     // painel de informações
     private final ImageView infoLogo;
     private final View infoArt;
+    private final LivePreview preview;
     private final TextView infoName, infoNum, nowTitle, nowTime, nextTitle;
     private final Cards.Bar nowBar;
     private String currentCid = Db.CAT_ALL;
     private int pendingCat = -1;
     private final Set<String> favs = new HashSet<>();
     private long epgFor = -1;
-    private boolean loaded;
+    private boolean loaded, shown;
 
     public LiveScreen(Context ctx, Host host) {
         this.c = ctx;
@@ -90,16 +91,24 @@ public final class LiveScreen implements Screen {
         info.setOrientation(LinearLayout.VERTICAL);
         info.setPadding(Theme.dp(22), Theme.dp(22), Theme.dp(22), Theme.dp(22));
         info.setBackground(Theme.glass(0x8C16161B, Theme.RIM, Theme.R_PANEL));
+        // Caixa 16:9: vídeo da prévia por baixo, logo do canal por cima (some quando o vídeo começa).
         FrameLayout logoBox = new FrameLayout(c);
-        logoBox.setBackground(Theme.round(Theme.CARD, Theme.R_CARD));
+        logoBox.setBackground(Theme.round(0xFF000000, Theme.R_CARD));
+        logoBox.setClipToOutline(true);
+        android.view.TextureView video = new android.view.TextureView(c);
+        logoBox.addView(video, new FrameLayout.LayoutParams(-1, -1));
+        FrameLayout cover = new FrameLayout(c);
+        cover.setBackground(Theme.round(Theme.CARD, Theme.R_CARD));
         infoArt = new View(c);
-        logoBox.addView(infoArt, new FrameLayout.LayoutParams(-1, -1));
+        cover.addView(infoArt, new FrameLayout.LayoutParams(-1, -1));
         infoLogo = new ImageView(c);
         infoLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         FrameLayout.LayoutParams ll = new FrameLayout.LayoutParams(-1, -1);
         ll.setMargins(Theme.dp(36), Theme.dp(26), Theme.dp(36), Theme.dp(26));
-        logoBox.addView(infoLogo, ll);
-        info.addView(logoBox, new LinearLayout.LayoutParams(-1, Theme.dp(150)));
+        cover.addView(infoLogo, ll);
+        logoBox.addView(cover, new FrameLayout.LayoutParams(-1, -1));
+        preview = new LivePreview(c, video, cover);
+        info.addView(logoBox, new LinearLayout.LayoutParams(-1, Theme.dp(152)));
         infoNum = Theme.text(c, "", Theme.T_CAPTION, Theme.TEXT3, Theme.SEMI);
         info.addView(infoNum, lp(18));
         infoName = Theme.text(c, "", Theme.T_TITLE + 1, Theme.TEXT, Theme.BOLD);
@@ -187,7 +196,14 @@ public final class LiveScreen implements Screen {
 
             @Override public void onNothingSelected(AdapterView<?> p) {}
         });
-        chans.setOnItemClickListener((p, v, pos, id) -> host.playChannel(currentCid, id));
+        chans.setOnItemClickListener((p, v, pos, id) -> {
+            preview.release(); // libera a conexão antes da tela cheia (limite de telas do plano)
+            host.playChannel(currentCid, id);
+        });
+        chans.setOnFocusChangeListener((v, f) -> {
+            if (f) showInfo(chans.getSelectedItemPosition());
+            else preview.select(null);
+        });
         chans.setOnItemLongClickListener((p, v, pos, id) -> {
             toggleFav(pos);
             return true;
@@ -247,8 +263,9 @@ public final class LiveScreen implements Screen {
         Bg.run(() -> {
             Db db = Db.get(c);
             List<String[]> list = new ArrayList<>();
-            list.add(new String[] {Db.CAT_FAV, "Favoritos"});
             list.add(new String[] {Db.CAT_ALL, "Todos os canais"});
+            list.add(new String[] {Db.CAT_FAV, "Favoritos"});
+            list.add(new String[] {Db.CAT_RECENT, "Vistos recentemente"});
             try (Cursor cu = db.categories(Db.LIVE)) {
                 while (cu.moveToNext()) list.add(new String[] {cu.getString(1), cu.getString(2)});
             }
@@ -264,7 +281,7 @@ public final class LiveScreen implements Screen {
                 showEmpty(total == 0);
                 if (total == 0) return;
                 if (f.isEmpty() && Db.CAT_FAV.equals(currentCid)) currentCid = Db.CAT_ALL;
-                int sel = 1;
+                int sel = 0;
                 for (int i = 0; i < list.size(); i++) if (list.get(i)[0].equals(currentCid)) sel = i;
                 currentCid = list.get(sel)[0];
                 cats.setSelection(sel);
@@ -323,6 +340,8 @@ public final class LiveScreen implements Screen {
             return;
         }
         infoName.setText(m.title);
+        // Prévia só quando o seletor está na lista de canais (não ao abrir a aba).
+        preview.select(chans.hasFocus() && shown ? m.url : null);
         infoNum.setText(m.number > 0 ? "CANAL " + m.number : "CANAL");
         infoArt.setBackground(m.poster == null ? new Art(Art.LOGO, m.seed, m.title) : null);
         Images.load(infoLogo, m.poster, Theme.dp(228), Theme.dp(98));
@@ -488,10 +507,15 @@ public final class LiveScreen implements Screen {
 
     @Override
     public void onShow() {
+        shown = true;
         if (!loaded) load();
     }
 
-    @Override public void onHide() {}
+    @Override
+    public void onHide() {
+        shown = false;
+        preview.release();
+    }
 
     @Override
     public void onCatalogChanged() { load(); }

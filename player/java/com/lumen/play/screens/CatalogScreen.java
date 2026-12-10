@@ -20,6 +20,7 @@ import android.widget.TextView;
 import com.lumen.play.data.Db;
 import com.lumen.play.data.Media;
 import com.lumen.play.data.Store;
+import com.lumen.play.data.Users;
 import com.lumen.play.design.Art;
 import com.lumen.play.design.Cards;
 import com.lumen.play.design.FocusCard;
@@ -199,8 +200,8 @@ public final class CatalogScreen implements Screen {
         Bg.run(() -> {
             Db db = Db.get(c);
             List<String[]> list = new ArrayList<>();
-            list.add(new String[] {Db.CAT_FAV, "Minha Lista"});
             list.add(new String[] {Db.CAT_ALL, Db.SERIES.equals(kind) ? "Todas as séries" : "Todos os filmes"});
+            list.add(new String[] {Db.CAT_FAV, "Minha Lista · " + Users.name(c, Users.active(c))});
             try (Cursor cu = db.categories(kind)) {
                 while (cu.moveToNext()) list.add(new String[] {cu.getString(1), cu.getString(2)});
             }
@@ -216,7 +217,7 @@ public final class CatalogScreen implements Screen {
                 showEmpty(total == 0);
                 if (total == 0) return;
                 if (f.isEmpty() && Db.CAT_FAV.equals(currentCid)) currentCid = Db.CAT_ALL;
-                int sel = 1;
+                int sel = 0;
                 for (int i = 0; i < list.size(); i++) if (list.get(i)[0].equals(currentCid)) sel = i;
                 currentCid = list.get(sel)[0];
                 cats.setSelection(sel);
