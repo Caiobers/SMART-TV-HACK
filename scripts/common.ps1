@@ -51,8 +51,9 @@ function Connect-Tv([string]$Tv) {
 }
 
 # Executa 'adb shell <comando>' e devolve as linhas de saida.
+# Funcao simples (sem param): assim flags como -a, -c, -n e --user chegam intactas ao adb.
 function Invoke-Tv {
-    param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Cmd)
+    $Cmd = $args
     & $Script:Adb -s $Script:Serial shell @Cmd
 }
 
