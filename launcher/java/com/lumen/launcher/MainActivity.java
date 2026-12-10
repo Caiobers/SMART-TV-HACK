@@ -424,8 +424,15 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
             FrameLayout.LayoutParams ll = new FrameLayout.LayoutParams(Ui.dp(132), Ui.dp(74), Gravity.CENTER);
             ll.bottomMargin = Ui.dp(24);
             card.addView(logo, ll);
-            if (app != null) AppRepo.visual(this, app, () ->
-                    logo.setImageDrawable(AppRepo.copy(app.banner != null ? app.banner : app.icon)));
+            Drawable own = app == null ? null : customLogo(app);
+            if (own != null) {
+                // Arte própria do IPTV ocupa o card inteiro.
+                logo.setImageDrawable(own);
+                logo.setLayoutParams(new FrameLayout.LayoutParams(MATCH, MATCH));
+            } else if (app != null) {
+                AppRepo.visual(this, app, () ->
+                        logo.setImageDrawable(AppRepo.copy(app.banner != null ? app.banner : app.icon)));
+            }
             TextView badge = Ui.text(this, "IPTV", 11, Ui.WHITE, Ui.BOLD);
             badge.setLetterSpacing(0.08f);
             badge.setBackground(Ui.round(0x33FFFFFF, 8));
