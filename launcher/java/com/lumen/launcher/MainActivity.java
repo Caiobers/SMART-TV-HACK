@@ -304,7 +304,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
 
     private ContinueRepo.Item itemFor(String pkg) {
         if (pkg == null) return null;
-        for (ContinueRepo.Item it : contItems) if (pkg.equals(it.pkg) && it.image != null) return it;
+        for (ContinueRepo.Item it : contItems) if (pkg.equals(it.pkg) && it.kind != ContinueRepo.IPTV) return it;
         return null;
     }
 
@@ -449,8 +449,12 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
             ImageView img = new ImageView(this);
             img.setScaleType(ImageView.ScaleType.CENTER_CROP);
             card.addView(img, new FrameLayout.LayoutParams(MATCH, MATCH));
+            Drawable own = it.image == null && app != null ? customLogo(app) : null;
             if (it.image != null) {
                 Images.load(this, it.image, img, Ui.dp(CW), Ui.dp(CH));
+            } else if (own != null) {
+                img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                img.setImageDrawable(own);
             } else if (app != null) {
                 AppRepo.visual(this, app, () -> setAppArt(img, app, CH));
             }

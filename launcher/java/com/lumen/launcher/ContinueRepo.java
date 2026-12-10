@@ -21,13 +21,13 @@ import java.util.Set;
 /**
  * Fonte da fileira "Continue Assistindo":
  * 1) Watch Next do Android TV (TvContract.WatchNextPrograms);
- * 2) se vazio, apps usados recentemente (UsageStats);
+ * 2) histórico próprio do que tocou no YouTube, Spotify etc. (MediaHistory);
  * 3) sempre um card de retomada do IPTV quando ele não publica no Watch Next.
  */
 final class ContinueRepo {
     private ContinueRepo() {}
 
-    static final int WATCH_NEXT = 0, IPTV = 1, RECENT = 2;
+    static final int WATCH_NEXT = 0, IPTV = 1, RECENT = 2, MEDIA = 3;
     static final String PERM_READ = "com.android.providers.tv.permission.READ_EPG_DATA";
     static final String PERM_ALL = "com.android.providers.tv.permission.ACCESS_WATCH_NEXT_PROGRAMS";
 
@@ -55,6 +55,13 @@ final class ContinueRepo {
     static List<Item> load(Context c, String iptvPkg) {
         List<Item> out = new ArrayList<>();
         readWatchNext(c, out);
+        MediaHistory.poll(c);
+        for (Item m : MediaHistory.load(c)) {
+            boolean dup = false;
+            for (Item it : out) if (it.pkg.equals(m.pkg) && it.title.equals(m.title)) dup = true;
+            if (!dup) out.add(m);
+        }
+        Collections.sort(out, (a, b) -> Long.compare(b.when, a.when));
         Map<String, Long> usage = usage(c);
 
         // Só conteúdo (filmes, séries, vídeos) do Watch Next + o card do IPTV.

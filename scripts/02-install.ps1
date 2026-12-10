@@ -24,6 +24,8 @@ Write-Host 'Concedendo READ_EPG_DATA (Watch Next)...'
 Invoke-Tv pm grant $Pkg com.android.providers.tv.permission.READ_EPG_DATA | Out-Host
 Write-Host 'Tentando ACCESS_WATCH_NEXT_PROGRAMS (permissao privilegiada; a maioria das TVs recusa, e tudo bem)...'
 Invoke-Tv pm grant $Pkg com.android.providers.tv.permission.ACCESS_WATCH_NEXT_PROGRAMS | Out-Host
+Write-Host 'Liberando leitura do que esta tocando (YouTube, Spotify) para o "Continue Assistindo"...'
+Invoke-Tv pm grant $Pkg android.permission.DUMP | Out-Host
 Write-Host 'Liberando historico de uso (fallback de "Continue Assistindo")...'
 Invoke-Tv appops set $Pkg GET_USAGE_STATS allow | Out-Host
 

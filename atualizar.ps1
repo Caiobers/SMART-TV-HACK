@@ -25,5 +25,6 @@ Connect-Tv $Tv
 Write-Host 'Instalando na TV...'
 & $Adb -s $Serial install -r $apk | Out-Host
 if ($LASTEXITCODE -ne 0) { throw 'Falha na instalacao.' }
+Invoke-Tv pm grant $Pkg android.permission.DUMP | Out-Null   # "Continue Assistindo" do YouTube/Spotify
 Invoke-Tv am start -n "$Pkg/$Pkg.MainActivity" | Out-Null
 Write-Host 'Pronto: o Lumen foi atualizado e aberto na TV.' -ForegroundColor Green

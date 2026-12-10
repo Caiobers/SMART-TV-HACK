@@ -380,9 +380,11 @@ public class SettingsActivity extends Activity {
         info("Watch Next (READ_EPG_DATA)", epg ? "Concedida" : "Pendente");
         info("Watch Next de outros apps", all ? "Concedida" : "Bloqueada pelo sistema");
         nav("Histórico de uso (fallback)", usage ? "Concedido" : "Pendente", () -> system("android.settings.USAGE_ACCESS_SETTINGS"));
+        info("Tocando agora (YouTube, Spotify…)", MediaHistory.allowed(this) ? "Concedido" : "Pendente · rode .\\atualizar.ps1");
         note("O script scripts\\02-install.ps1 concede READ_EPG_DATA e o histórico de uso via ADB. "
                 + "Em muitas TVs o Android só entrega a lista Watch Next de outros apps ao launcher de fábrica "
-                + "(permissão privilegiada); nesse caso a fileira mostra só o card do IPTV.");
+                + "(permissão privilegiada). Por isso o Lumen guarda o próprio histórico do que tocou no YouTube, "
+                + "Spotify e outros apps (lido das sessões de mídia quando você volta à tela inicial).");
     }
 
     private void iptvPage() {
