@@ -51,6 +51,7 @@ public final class LiveScreen implements Screen {
     private final ListView cats, chans;
     private final CatAdapter catAdapter = new CatAdapter();
     private final CatSearch catSearch;
+    private final GlassButton favBtn;
     private ChanAdapter chanAdapter;
     private final FrameLayout empty;
     private final TextView emptyTitle, emptyBody;
@@ -111,13 +112,25 @@ public final class LiveScreen implements Screen {
         cover.addView(infoLogo, ll);
         logoBox.addView(cover, new FrameLayout.LayoutParams(-1, -1));
         preview = new LivePreview(c, video, cover);
-        info.addView(logoBox, new LinearLayout.LayoutParams(-1, Theme.dp(152)));
+        info.addView(logoBox, new LinearLayout.LayoutParams(-1, Theme.dp(140)));
         infoNum = Theme.text(c, "", Theme.T_CAPTION, Theme.TEXT3, Theme.SEMI);
         info.addView(infoNum, lp(18));
         infoName = Theme.text(c, "", Theme.T_TITLE + 1, Theme.TEXT, Theme.BOLD);
         infoName.setSingleLine(false);
         infoName.setMaxLines(2);
         info.addView(infoName, lp(6));
+        favBtn = new GlassButton(c, "☆  Favoritar canal");
+        favBtn.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, Theme.T_BODY);
+        favBtn.setPadding(Theme.dp(18), Theme.dp(10), Theme.dp(18), Theme.dp(10));
+        favBtn.setOnClickListener(v -> toggleFav(chans.getSelectedItemPosition()));
+        favBtn.setOnKeyListener((v, code, e) -> {
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT && e.getAction() == KeyEvent.ACTION_DOWN) {
+                chans.requestFocus();
+                return true;
+            }
+            return false;
+        });
+        info.addView(favBtn, lpw(-2, 12));
         LinearLayout nowRow = new LinearLayout(c);
         nowRow.setOrientation(LinearLayout.HORIZONTAL);
         nowRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -130,7 +143,7 @@ public final class LiveScreen implements Screen {
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
         tl.leftMargin = Theme.dp(10);
         nowRow.addView(nowTime, tl);
-        info.addView(nowRow, lp(20));
+        info.addView(nowRow, lp(14));
         nowTitle = Theme.text(c, "", Theme.T_HEADLINE, Theme.TEXT, Theme.SEMI);
         nowTitle.setSingleLine(false);
         nowTitle.setMaxLines(2);
@@ -141,13 +154,12 @@ public final class LiveScreen implements Screen {
         info.addView(nowBar, bl);
         nextTitle = Theme.text(c, "", Theme.T_CAPTION + 1, Theme.TEXT2, Theme.MED);
         nextTitle.setSingleLine(false);
-        nextTitle.setMaxLines(5);
+        nextTitle.setMaxLines(3);
         nextTitle.setLineSpacing(Theme.dp(4), 1f);
         info.addView(nextTitle, lp(12));
         View spacer = new View(c);
         info.addView(spacer, new LinearLayout.LayoutParams(-1, 0, 1f));
-        TextView keys = Theme.text(c, "OK  assistir     Menu  favoritar", Theme.T_MICRO + 0.5f, Theme.TEXT3, Theme.MED);
-        info.addView(keys);
+
         LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(Theme.dp(300), -1);
         il.leftMargin = Theme.dp(16);
         body.addView(info, il);
@@ -206,7 +218,7 @@ public final class LiveScreen implements Screen {
         });
         chans.setOnFocusChangeListener((v, f) -> {
             if (f) showInfo(chans.getSelectedItemPosition());
-            else preview.select(null);
+            else if (!favBtn.hasFocus()) chans.post(() -> { if (!favBtn.hasFocus() && !chans.hasFocus()) preview.select(null); });
         });
         chans.setOnItemLongClickListener((p, v, pos, id) -> {
             toggleFav(pos);
@@ -354,6 +366,7 @@ public final class LiveScreen implements Screen {
             return;
         }
         infoName.setText(m.title);
+        markFav(m);
         // Prévia só quando o seletor está na lista de canais (não ao abrir a aba).
         preview.select(chans.hasFocus() && shown ? m.url : null);
         infoNum.setText(m.number > 0 ? "CANAL " + m.number : "CANAL");
@@ -402,6 +415,18 @@ public final class LiveScreen implements Screen {
 
     private Runnable epgTask = () -> {};
 
+    private void markFav(Media m) {
+        boolean on = m != null && favs.contains(m.skey);
+        favBtn.setText(on ? "★  Nos favoritos" : "☆  Favoritar canal");
+        favBtn.setOn(on);
+    }
+
+    private static LinearLayout.LayoutParams lpw(int w, int topDp) {
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(w, -2);
+        l.topMargin = Theme.dp(topDp);
+        return l;
+    }
+
     private void toggleFav(int pos) {
         Media m = at(pos);
         if (m == null) return;
@@ -411,6 +436,7 @@ public final class LiveScreen implements Screen {
                 if (on) favs.add(m.skey);
                 else favs.remove(m.skey);
                 chanAdapter.notifyDataSetChanged();
+                markFav(m);
                 host.hint(on ? "★  " + m.title + " nos favoritos" : m.title + " saiu dos favoritos");
                 if (Db.CAT_FAV.equals(currentCid)) loadChannels();
             });

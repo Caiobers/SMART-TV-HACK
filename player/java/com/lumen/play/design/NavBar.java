@@ -28,8 +28,8 @@ import java.util.Locale;
 public final class NavBar extends FrameLayout {
     public interface Listener { void onTab(int index); }
 
-    public static final String[] TABS = {"Início", "Minha Lista", "Busca", "Filmes", "Séries", "TV ao Vivo", "Ajustes"};
-    public static final int HOME = 0, MYLIST = 1, SEARCH = 2, MOVIES = 3, SERIES = 4, LIVE = 5, SETTINGS = 6;
+    public static final String[] TABS = {"Busca", "Início", "Minha Lista", "Filmes", "Séries", "TV ao Vivo", "Ajustes"};
+    public static final int SEARCH = 0, HOME = 1, MYLIST = 2, MOVIES = 3, SERIES = 4, LIVE = 5, SETTINGS = 6;
 
     private final Tab[] tabs = new Tab[TABS.length];
     private final TextView clock;

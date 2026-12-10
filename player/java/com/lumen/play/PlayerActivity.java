@@ -420,7 +420,7 @@ public final class PlayerActivity extends Activity {
     private void zap(int dir) { playIndex(index + dir); }
 
     private void bindInfo(Media m) {
-        keysHint.setText(liveMode ? "OK  Áudio e legendas      ↑ ↓  Trocar canal      ←  Lista de canais"
+        keysHint.setText(liveMode ? "OK  Favoritar, áudio e legendas      ↑ ↓  Trocar canal      ←  Lista de canais"
                 : "↓  Áudio e legendas      OK  Pausar      ← →  Voltar / avançar");
         liveTag.setVisibility(liveMode ? View.VISIBLE : View.GONE);
         infoNum.setText(liveMode && m.number > 0 ? "Canal " + m.number : "");
@@ -583,7 +583,24 @@ public final class PlayerActivity extends Activity {
         if (player == null) return;
         hideGuide();
         panel.removeAllViews();
-        panel.addView(Theme.eyebrow(this, "Áudio"));
+        View favOpt = null;
+        if (liveMode && current != null && current.skey != null) {
+            // Favoritar o canal sem sair do player.
+            panel.addView(Theme.eyebrow(this, "Canal"));
+            final Media ch = current;
+            boolean fav = Db.get(this).isFav(ch.skey);
+            favOpt = option(fav ? "★  Nos favoritos (tirar)" : "☆  Favoritar canal", false, () -> Bg.run(() -> {
+                boolean on = Db.get(this).toggleFav(ch.skey, Db.LIVE);
+                Bg.ui(() -> android.widget.Toast.makeText(this, on ? "★  " + ch.title + " nos favoritos"
+                        : ch.title + " saiu dos favoritos", android.widget.Toast.LENGTH_SHORT).show());
+            }));
+            TextView at = Theme.eyebrow(this, "Áudio");
+            LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-2, -2);
+            al.topMargin = Theme.dp(18);
+            panel.addView(at, al);
+        } else {
+            panel.addView(Theme.eyebrow(this, "Áudio"));
+        }
         boolean anyAudio = false, anyText = false, textOn = false;
         Tracks tracks = player.getCurrentTracks();
         View firstBtn = null;
@@ -628,7 +645,8 @@ public final class PlayerActivity extends Activity {
         panel.setAlpha(0f);
         panel.setTranslationX(Theme.dp(30));
         panel.animate().alpha(1f).translationX(0).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
-        if (firstBtn != null) firstBtn.requestFocus();
+        if (favOpt != null) favOpt.requestFocus();
+        else if (firstBtn != null) firstBtn.requestFocus();
         else if (panel.getChildCount() > 0) panel.getChildAt(panel.getChildCount() - 1).requestFocus();
     }
 

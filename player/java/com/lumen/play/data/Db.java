@@ -26,7 +26,8 @@ public final class Db extends SQLiteOpenHelper {
 
     /**
      * Controle parental: com o PIN ativo e ainda não desbloqueado, some tudo de categorias adultas.
-     * a = prefixo da tabela item na consulta ("" ou "i.").
+     * a = prefixo da tabela item na consulta ("item." ou "i."). Sempre qualificado: sem prefixo,
+     * "kind"/"cid" dentro da subconsulta seriam as colunas de cat e tudo sumiria.
      */
     private String safe(String a) {
         if (app == null || !Prefs.locked(app)) return "";
@@ -168,10 +169,10 @@ public final class Db extends SQLiteOpenHelper {
         if (CAT_RECENT.equals(cid)) return recentChannels(50);
         String order = LIVE.equals(kind) ? " ORDER BY num, _id" : " ORDER BY _id";
         if (cid == null || CAT_ALL.equals(cid)) {
-            return getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind=?" + safe("") + order,
+            return getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind=?" + safe("item.") + order,
                     new String[] {kind});
         }
-        return getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind=? AND cid=?" + safe("") + order,
+        return getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind=? AND cid=?" + safe("item.") + order,
                 new String[] {kind, cid});
     }
 
@@ -188,10 +189,10 @@ public final class Db extends SQLiteOpenHelper {
                     + "GROUP BY i.skey ORDER BY f.ts DESC";
             args = new String[] {u()};
         } else if (cid == null || CAT_ALL.equals(cid)) {
-            inner = "SELECT " + ITEM_COLS + " FROM item WHERE kind='live'" + safe("") + " ORDER BY num, _id";
+            inner = "SELECT " + ITEM_COLS + " FROM item WHERE kind='live'" + safe("item.") + " ORDER BY num, _id";
             args = new String[0];
         } else {
-            inner = "SELECT " + ITEM_COLS + " FROM item WHERE kind='live' AND cid=?" + safe("") + " ORDER BY num, _id";
+            inner = "SELECT " + ITEM_COLS + " FROM item WHERE kind='live' AND cid=?" + safe("item.") + " ORDER BY num, _id";
             args = new String[] {cid};
         }
         long now = System.currentTimeMillis();
@@ -235,14 +236,14 @@ public final class Db extends SQLiteOpenHelper {
     }
 
     public Cursor recent(String kind, int limit) {
-        return getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind=?" + safe("") + " "
+        return getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind=?" + safe("item.") + " "
                 + "ORDER BY (logo IS NULL), added DESC, _id DESC LIMIT " + limit, new String[] {kind});
     }
 
     /** Busca por trecho do nome (sem acento/maiúscula). Quem começa com o termo vem primeiro. */
     public Cursor search(String kind, String q, int limit) {
         String n = norm(q).replace("%", "").replace("_", "").trim();
-        return getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind=? AND norm LIKE ?" + safe("") + " "
+        return getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind=? AND norm LIKE ?" + safe("item.") + " "
                 + "ORDER BY (norm NOT LIKE ?), (norm NOT LIKE ?), length(name), _id LIMIT " + limit,
                 new String[] {kind, "%" + n + "%", n + "%", "% " + n + "%"});
     }

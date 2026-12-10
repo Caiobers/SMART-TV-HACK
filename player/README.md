@@ -86,12 +86,12 @@ player/
 - **↓** desce pelas fileiras (a arte escurece com parallax e a barra de abas some); **↑** volta.
 - **↑** a partir do destaque leva à barra de abas; parar o foco numa aba troca a tela.
 - **Voltar**: dentro da Home volta ao topo; em outra aba volta ao Início; na barra de abas fecha o app.
-- **TV ao Vivo**: OK assiste; segurar OK ou **Menu** marca o canal como favorito (★).
+- **TV ao Vivo**: OK assiste; **→** vai ao botão **Favoritar canal** (ou segure OK / **Menu**). No player ao vivo, OK duas vezes também tem Favoritar.
 - **Filmes/Séries**: OK abre; segurar OK ou **Menu** põe na Minha Lista. Em Continuar Assistindo, segurar OK remove.
 - **Busca**: letras e números em grade; não precisa de acento ("acao" acha "Ação"). Segure ⌫ para limpar.
   Um teclado USB/Bluetooth também digita direto.
 - **Ajustes → Listas**: troque de lista, adicione outra ou remova a atual (pede confirmação).
-- Abas: Início, Minha Lista, Busca, Filmes, Séries, TV ao Vivo e Ajustes.
+- Abas: Busca, Início, Minha Lista, Filmes, Séries, TV ao Vivo e Ajustes.
 - **Ao abrir**: "Quem está assistindo?" (Caio, Luana…). Cada pessoa tem Minha Lista, favoritos,
   histórico e Gostei/Não gostei próprios. Gerencie em **Ajustes → Pessoas**.
 - **Minha Lista** (aba): Continuar Assistindo, Séries e Filmes guardados. Segurar OK tira da lista.
