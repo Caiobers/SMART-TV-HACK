@@ -41,6 +41,19 @@ public final class Cards {
         card.focusScale = Theme.SCALE_POSTER;
         card.setContentDescription(m.title);
         card.setArt(art(c, card, new Art(Art.POSTER, m.seed, m.title), m.poster, POSTER_W, POSTER_H, true));
+        if (m.myRate != 0) {
+            // Selo da avaliação da pessoa (joinha) no canto do pôster.
+            android.widget.TextView b = new android.widget.TextView(c);
+            android.graphics.drawable.Drawable d = Icons.get(m.myRate > 0 ? Icons.LIKE : Icons.DISLIKE);
+            d.setBounds(0, 0, Theme.dp(16), Theme.dp(16));
+            d.setTint(0xFFFFFFFF);
+            b.setCompoundDrawablesRelative(d, null, null, null);
+            b.setPadding(Theme.dp(7), Theme.dp(7), Theme.dp(7), Theme.dp(7));
+            b.setBackground(Theme.round(m.myRate > 0 ? 0xE630D158 : 0xE6FF453A, Theme.R_PILL));
+            FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+            bl.setMargins(0, Theme.dp(8), Theme.dp(8), 0);
+            card.addView(b, bl);
+        }
 
         Slot s = new Slot(c, card);
         s.addView(card, new LinearLayout.LayoutParams(Theme.dp(POSTER_W), Theme.dp(POSTER_H)));

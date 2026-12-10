@@ -28,14 +28,8 @@ public final class WhoScreen implements Screen {
         col.setGravity(Gravity.CENTER_HORIZONTAL);
         col.setClipChildren(false);
         col.setClipToPadding(false);
-        TextView eb = Theme.eyebrow(c, "Holos TV");
-        LinearLayout.LayoutParams el = new LinearLayout.LayoutParams(-2, -2);
-        el.gravity = Gravity.CENTER_HORIZONTAL;
-        col.addView(eb, el);
         TextView t = Theme.text(c, "Quem está assistindo?", Theme.T_HERO - 8, Theme.TEXT, Theme.BOLD);
-        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
-        tl.topMargin = Theme.dp(10);
-        col.addView(t, tl);
+        col.addView(t, new LinearLayout.LayoutParams(-2, -2));
 
         LinearLayout row = new LinearLayout(c);
         row.setClipChildren(false);
@@ -69,11 +63,6 @@ public final class WhoScreen implements Screen {
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, -2);
         rl.topMargin = Theme.dp(46);
         col.addView(row, rl);
-        TextView hint = Theme.text(c, "Cada pessoa tem sua Minha Lista, favoritos e Continuar Assistindo.",
-                Theme.T_CAPTION + 1, Theme.TEXT3, Theme.MED);
-        LinearLayout.LayoutParams hl = new LinearLayout.LayoutParams(-2, -2);
-        hl.topMargin = Theme.dp(44);
-        col.addView(hint, hl);
         root.addView(col, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
     }
 

@@ -31,7 +31,7 @@ import java.util.Map;
  * OK abre; segurar OK tira da fileira (do histórico ou da lista).
  */
 public final class MyListScreen implements Screen {
-    private static final String[] ORDER = {"cw", "ser", "vod"};
+    private static final String[] ORDER = {"cw", "ser", "vod", "done"};
 
     private final Context c;
     private final Host host;
@@ -106,12 +106,14 @@ public final class MyListScreen implements Screen {
             List<Media> cw = db.continueWatching(20);
             List<Media> ser = db.list(db.favorites(Db.SERIES, -1));
             List<Media> vod = db.list(db.favorites(Db.VOD, -1));
+            List<Media> done = db.watched(40);
             Bg.ui(() -> {
                 loading = false;
                 subtitle.setText(who + " · segure OK em um item para tirar da lista");
                 setShelf("cw", "Continuar Assistindo", cw);
                 setShelf("ser", "Séries", ser);
                 setShelf("vod", "Filmes", vod);
+                setShelf("done", "Já assistidos", done);
                 boolean none = shelves.isEmpty();
                 empty.setVisibility(none ? View.VISIBLE : View.GONE);
                 emptyBody.setText(Store.configured(c)
@@ -124,7 +126,7 @@ public final class MyListScreen implements Screen {
 
     private void setShelf(String key, String name, List<Media> items) {
         StringBuilder sig = new StringBuilder();
-        for (Media m : items) sig.append('|').append(m.skey).append(':').append(Math.round(m.progress * 50));
+        for (Media m : items) sig.append('|').append(m.skey).append(':').append(Math.round(m.progress * 50)).append(':').append(m.myRate).append(':').append(m.poster);
         if (sig.toString().equals(signatures.get(key)) && (items.isEmpty() || shelves.containsKey(key))) return;
         signatures.put(key, sig.toString());
         Shelf old = shelves.remove(key);
@@ -150,6 +152,11 @@ public final class MyListScreen implements Screen {
                 else if (m.kind == Media.SERIES) host.openSeries(m);
                 else host.openMovie(m);
             });
+            if (key.equals("done")) {
+                // Já assistidos: só abre (para rever ou mudar o joinha); não sai segurando OK.
+                s.add(slot);
+                continue;
+            }
             slot.card.setOnLongClickListener(v -> {
                 Bg.run(() -> {
                     if (wide) Db.get(c).removeHistory(m.skey);
@@ -244,6 +251,25 @@ public final class MyListScreen implements Screen {
     public void onShow() {
         shown = true;
         reload();
+        artOnce();
+    }
+
+    /** Busca capas maiores dos itens da lista (poucos por vez) e recarrega se achou alguma. */
+    private boolean artRunning;
+
+    private void artOnce() {
+        if (artRunning) return;
+        artRunning = true;
+        com.lumen.play.util.Bg.net(() -> {
+            boolean any = com.lumen.play.data.Sync.fillArt(c, 12);
+            Bg.ui(() -> {
+                artRunning = false;
+                if (any) {
+                    signatures.clear();
+                    reload();
+                }
+            });
+        });
     }
 
     @Override

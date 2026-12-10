@@ -30,8 +30,11 @@ public final class Actions extends LinearLayout {
         setClipToPadding(false);
         play = add(new GlassButton(c, "Assistir").icon(Icons.PLAY, 22));
         list = add(new GlassButton(c, compact ? "" : "Minha Lista").icon(Icons.ADD, 22));
-        like = add(new GlassButton(c, compact ? "" : "Gostei").icon(Icons.LIKE, 20));
-        dislike = add(new GlassButton(c, compact ? "" : "Não gostei").icon(Icons.DISLIKE, 20));
+        // Avaliação só com os joinhas (sem texto), como no Apple TV.
+        like = add(new GlassButton(c, "").icon(Icons.LIKE, 22));
+        dislike = add(new GlassButton(c, "").icon(Icons.DISLIKE, 22));
+        like.setContentDescription("Gostei");
+        dislike.setContentDescription("Não gostei");
         list.setOnClickListener(v -> toggleList());
         like.setOnClickListener(v -> rate(rate == 1 ? 0 : 1));
         dislike.setOnClickListener(v -> rate(rate == -1 ? 0 : -1));

@@ -98,11 +98,16 @@ player/
 - **Fixar categoria no Início**: em Filmes, Séries ou TV ao Vivo, segure OK (ou Menu) numa categoria (★).
 - **Ao abrir**: "Quem está assistindo?" (Caio, Luana…). Cada pessoa tem Minha Lista, favoritos,
   histórico e Gostei/Não gostei próprios. Gerencie em **Ajustes → Pessoas**.
-- **Minha Lista** (aba): Continuar Assistindo, Séries e Filmes guardados. Segurar OK tira da lista.
+- **Minha Lista** (aba): Continuar Assistindo, Séries e Filmes guardados (segurar OK tira da lista) e,
+  no fim, **Já assistidos**: filmes vistos até o fim e o que você avaliou, com o joinha 👍/👎 na capa.
+- **Capas mais nítidas**: capas do TMDB são pedidas no tamanho da tela; os itens da Minha Lista
+  ganham a capa grande da ficha do servidor (get_vod_info / get_series_info).
+- **Fotos das pessoas**: coloque `caio.png` e `luana.png` em `player/assets/avatars/` (fora do git) e
+  rode `.\atualizar-player.ps1`. Sem foto, fica o círculo com a inicial.
 - **Filmes/TV ao Vivo**: o campo **Buscar categoria** no topo da coluna filtra enquanto você digita
   (sem acento, por palavras). **↓** entra na lista; **Voltar** limpa a busca.
 - **Página do filme/série**: sinopse do servidor (quando houver), **Assistir/Continuar**, **Minha Lista**,
-  **Gostei** e **Não gostei**.
+  e os joinhas 👍 / 👎.
 - **TV ao Vivo**: parar num canal começa a prévia no quadro da direita (usa uma conexão do plano).
 - **Ajustes**: Atualizar dados, idioma preferido de áudio/legenda, estilo das legendas,
   controle parental com PIN (esconde categorias adultas) e limpar histórico.

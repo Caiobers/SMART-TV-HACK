@@ -59,8 +59,42 @@ public final class Images {
         });
     }
 
+    private static final int[] TMDB_POSTER = {92, 154, 185, 342, 500, 780};
+    private static final int[] TMDB_WIDE = {300, 780, 1280};
+
+    /**
+     * Imagens do TMDB (image.tmdb.org/t/p/w185/…) vêm no tamanho que o provedor escolheu, quase sempre
+     * pequeno. Pede o menor tamanho do TMDB que cubra o espaço na tela (w px): mais nítido, sem exagero.
+     */
+    static String sharper(String url, int w, int h) {
+        int i = url.indexOf("image.tmdb.org/t/p/");
+        if (i < 0) return url;
+        int st = i + "image.tmdb.org/t/p/".length(), en = url.indexOf('/', st);
+        if (en < 0) return url;
+        boolean wide = w > h;
+        int[] sizes = wide ? TMDB_WIDE : TMDB_POSTER;
+        String pick = "original";
+        for (int s : sizes) {
+            if (s >= w) {
+                pick = "w" + s;
+                break;
+            }
+        }
+        String cur = url.substring(st, en);
+        if (cur.equals(pick)) return url;
+        // Nunca troca por uma imagem menor que a atual.
+        try {
+            if (cur.startsWith("w") && pick.startsWith("w") && Integer.parseInt(cur.substring(1)) >= Integer.parseInt(pick.substring(1))) return url;
+        } catch (NumberFormatException ignored) {
+            return url;
+        }
+        if ("original".equals(cur)) return url;
+        return url.substring(0, st) + pick + url.substring(en);
+    }
+
     /** Busca em segundo plano e entrega na thread principal (null se falhar). */
-    public static void get(Context ctx, String url, int w, int h, Callback cb) {
+    public static void get(Context ctx, String src, int w, int h, Callback cb) {
+        final String url = sharper(src, w, h);
         Context app = ctx.getApplicationContext();
         String k = key(url, w, h);
         Bitmap hit = MEM.get(k);

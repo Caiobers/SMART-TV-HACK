@@ -293,6 +293,36 @@ public final class Sync {
         return s.isEmpty() || "null".equals(s) ? null : s;
     }
 
+    /**
+     * Capa e fundo em resolução maior para os itens da Minha Lista (poucos por vez).
+     * Devolve true se gravou alguma coisa nova.
+     */
+    public static boolean fillArt(Context c, int max) {
+        if (!Store.XTREAM.equals(Store.type(c))) return false;
+        Db db = Db.get(c);
+        boolean any = false;
+        for (String[] it : db.needArt(max)) {
+            String poster = null, backdrop = null;
+            try {
+                boolean series = Db.SERIES.equals(it[2]);
+                org.json.JSONObject info = json(c, api(c, series ? "get_series_info" : "get_vod_info")
+                        + (series ? "&series_id=" : "&vod_id=") + Uri.encode(it[1])).optJSONObject("info");
+                if (info != null) {
+                    poster = first(info, "movie_image");
+                    if (poster == null) poster = first(info, "cover_big");
+                    if (poster == null) poster = first(info, "cover");
+                    backdrop = first(info, "backdrop_path");
+                }
+            } catch (Exception e) {
+                // sem rede agora: tenta de novo numa próxima vez
+                continue;
+            }
+            db.putArt(it[0], poster, backdrop);
+            if (poster != null) any = true;
+        }
+        return any;
+    }
+
     /** Completa um filme com sinopse, gênero, ano, duração e arte larga (get_vod_info). */
     public static void vodInfo(Context c, Media m) throws IOException {
         if (m.sid == null || !Store.XTREAM.equals(Store.type(c))) return;

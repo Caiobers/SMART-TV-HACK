@@ -65,7 +65,7 @@ public final class HomeScreen implements Screen {
     private final java.util.Set<String> myList = new java.util.HashSet<>();
     private int heroIndex;
     private int heroH;
-    private boolean shown;
+    private boolean shown, artRunning;
 
     private final Runnable rotate = new Runnable() {
         @Override
@@ -336,7 +336,7 @@ public final class HomeScreen implements Screen {
     /** kind: 0 continuar, 2 canais (cid = lista para o zapping), 3 filmes, 4 séries. Refaz só se o conteúdo mudou. */
     private void setShelf(String key, String title, List<Media> items, int kind, String cid) {
         StringBuilder sig = new StringBuilder(title);
-        for (Media m : items) sig.append('|').append(m.skey).append(':').append(Math.round(m.progress * 50));
+        for (Media m : items) sig.append('|').append(m.skey).append(':').append(Math.round(m.progress * 50)).append(':').append(m.myRate).append(':').append(m.poster);
         if (sig.toString().equals(signatures.get(key))) return;
         signatures.put(key, sig.toString());
         Shelf old = shelves.remove(key);
@@ -620,7 +620,19 @@ public final class HomeScreen implements Screen {
     @Override
     public void onShow() {
         shown = true;
-        if (Store.configured(c)) reload();
+        if (Store.configured(c)) {
+            reload();
+            if (!artRunning) {
+                artRunning = true;
+                Bg.net(() -> {
+                    boolean any = com.lumen.play.data.Sync.fillArt(c, 12);
+                    Bg.ui(() -> {
+                        artRunning = false;
+                        if (any) reload();
+                    });
+                });
+            }
+        }
         if (!featured.isEmpty()) host.setAmbient(new Art(Art.BACKDROP, featured.get(heroIndex).seed, null).ambient());
         root.removeCallbacks(rotate);
         root.postDelayed(rotate, ROTATE_MS);

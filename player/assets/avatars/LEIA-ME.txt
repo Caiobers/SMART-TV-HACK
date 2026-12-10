@@ -1,0 +1,11 @@
+Fotos das pessoas do Holos TV (tela "Quem está assistindo?")
+
+Coloque aqui uma imagem para cada pessoa, com o nome dela em minúsculas e sem acento:
+  caio.png    (ou caio.jpg)
+  luana.png   (ou luana.jpg)
+
+De preferência quadrada (512 x 512). O app recorta em círculo sozinho.
+Depois rode .\atualizar-player.ps1 para gerar e instalar o app com as fotos.
+
+Estes arquivos ficam só no seu computador: o .gitignore impede que sejam enviados ao GitHub.
+Sem foto, a pessoa aparece com o círculo colorido e a inicial do nome.

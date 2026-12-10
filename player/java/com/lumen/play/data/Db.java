@@ -55,7 +55,7 @@ public final class Db extends SQLiteOpenHelper {
         instProfile = null;
     }
 
-    private Db(Context c, String name) { super(c, name, null, 6); }
+    private Db(Context c, String name) { super(c, name, null, 7); }
 
     @Override
     public void onConfigure(SQLiteDatabase db) {
@@ -77,6 +77,12 @@ public final class Db extends SQLiteOpenHelper {
         createProg(db);
         createUserTables(db);
         createRate(db);
+        createArt(db);
+    }
+
+    /** v7: capas e fundos em resolução maior (ficha get_vod_info/get_series_info) dos itens da Minha Lista. */
+    private static void createArt(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS art (skey TEXT PRIMARY KEY, poster TEXT, backdrop TEXT, ts INTEGER)");
     }
 
     /** v6: Gostei (1) / Não gostei (-1) de cada pessoa. */
@@ -119,6 +125,7 @@ public final class Db extends SQLiteOpenHelper {
             }
         }
         if (oldV < 6) createRate(db);
+        if (oldV < 7) createArt(db);
     }
 
     /** Guia de programação (XMLTV): só dos canais da lista e de poucas horas atrás até ~1 dia e meio à frente. */
@@ -230,9 +237,56 @@ public final class Db extends SQLiteOpenHelper {
     }
 
     public Cursor favorites(String kind, int limit) {
-        return getReadableDatabase().rawQuery("SELECT " + prefixed("i") + " FROM item i JOIN fav f ON f.skey=i.skey AND f.usr=? "
+        return getReadableDatabase().rawQuery("SELECT " + prefixed("i").replace("i.logo", "COALESCE(a.poster, i.logo) AS logo")
+                + " FROM item i JOIN fav f ON f.skey=i.skey AND f.usr=? LEFT JOIN art a ON a.skey=i.skey "
                 + "WHERE i.kind=?" + safe("i.") + " GROUP BY i.skey ORDER BY f.ts DESC" + (limit > 0 ? " LIMIT " + limit : ""),
                 new String[] {u(), kind});
+    }
+
+    // ---------- capas melhores e "Já assistidos" ----------
+
+    /** Itens da Minha Lista (de qualquer pessoa) ainda sem a capa grande: {skey, sid, kind}. */
+    public List<String[]> needArt(int limit) {
+        List<String[]> out = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT i.skey, i.sid, i.kind FROM fav f JOIN item i ON i.skey=f.skey "
+                + "LEFT JOIN art a ON a.skey=i.skey WHERE i.kind IN ('vod','series') AND i.sid IS NOT NULL AND a.skey IS NULL "
+                + "GROUP BY i.skey LIMIT " + limit, null)) {
+            while (c.moveToNext()) out.add(new String[] {c.getString(0), c.getString(1), c.getString(2)});
+        }
+        return out;
+    }
+
+    public void putArt(String skey, String poster, String backdrop) {
+        ContentValues v = new ContentValues();
+        v.put("skey", skey);
+        v.put("poster", poster);
+        v.put("backdrop", backdrop);
+        v.put("ts", System.currentTimeMillis());
+        getWritableDatabase().insertWithOnConflict("art", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    /**
+     * "Já assistidos" da pessoa ativa: filmes vistos até o fim e filmes/séries avaliados, mais recentes primeiro.
+     * Media.myRate = 1 (👍), -1 (👎) ou 0.
+     */
+    public List<Media> watched(int limit) {
+        List<Media> out = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        String cols = prefixed("i").replace("i.logo", "COALESCE(a.poster, i.logo) AS logo");
+        String sql = "SELECT " + cols + ", r.val, MAX(COALESCE(h.ts, 0), COALESCE(r.ts, 0)) AS t FROM item i "
+                + "LEFT JOIN hist h ON h.skey=i.skey AND h.usr=? LEFT JOIN rate r ON r.skey=i.skey AND r.usr=? "
+                + "LEFT JOIN art a ON a.skey=i.skey "
+                + "WHERE i.kind IN ('vod','series') AND (r.val IS NOT NULL OR (i.kind='vod' AND h.dur > 0 AND h.pos >= h.dur - 90000))"
+                + safe("i.") + " GROUP BY i.skey ORDER BY t DESC LIMIT " + limit;
+        try (Cursor c = getReadableDatabase().rawQuery(sql, new String[] {u(), u()})) {
+            while (c.moveToNext()) {
+                Media m = media(c);
+                if (!seen.add(m.skey)) continue;
+                m.myRate = c.isNull(10) ? 0 : c.getInt(10);
+                out.add(m);
+            }
+        }
+        return out;
     }
 
     // ---------- categorias favoritas (viram fileiras no Início) ----------

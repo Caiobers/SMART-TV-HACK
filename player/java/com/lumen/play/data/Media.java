@@ -12,6 +12,8 @@ public final class Media {
     public int durationMin, remainingMin, number;
     /** Progresso assistido (0..1) para "Continuar Assistindo". */
     public float progress;
+    /** Avaliação da pessoa: 1 gostei, -1 não gostei, 0 nada. */
+    public int myRate;
     /** Canais: programa atual, horário e progresso da programação ao vivo. */
     public String nowTitle, nowTime, nextTitle;
     public float nowProgress;

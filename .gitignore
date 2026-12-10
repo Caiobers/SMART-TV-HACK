@@ -23,3 +23,7 @@ desktop.ini
 # Arte dos cards fornecida pelo usuario (marcas registradas)
 launcher/assets/logos/*
 !launcher/assets/logos/LEIA-ME.txt
+
+# Fotos das pessoas do Holos TV fornecidas pelo usuario (personagens tem direitos autorais)
+player/assets/avatars/*
+!player/assets/avatars/LEIA-ME.txt
