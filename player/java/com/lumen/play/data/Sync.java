@@ -48,6 +48,11 @@ public final class Sync {
                 continue;
             }
             if (code == 401 || code == 403) throw new AuthException("O servidor recusou o acesso (HTTP " + code + ").");
+            if (code >= 520 && code <= 527) {
+                // Erros da Cloudflare: o endereço existe, mas o servidor de verdade não respondeu.
+                throw new IOException("O servidor não respondeu (HTTP " + code + "). Confira o endereço e a porta "
+                        + "(ex.: :8080) ou tente mais tarde.");
+            }
             if (code >= 400) throw new IOException("O servidor respondeu HTTP " + code + ".");
             return conn;
         }
