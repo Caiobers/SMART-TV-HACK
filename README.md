@@ -39,6 +39,25 @@ Na TV: **Configurações › Sobre** → clique 7x em *Build* para virar desenvo
 **Desfazer tudo a qualquer momento:** `.\restore.ps1` (ou `.\restore.ps1 -RemoveLauncher` para também desinstalar o Lumen).
 O restore reativa todo pacote que estava ativo em qualquer backup ou que aparece em `frozen.txt`, e devolve o Home ao launcher original.
 
+## Atualizar com um comando
+
+Baixe o projeto com `git clone` (uma vez) em vez do ZIP:
+
+```powershell
+winget install --id Git.Git -e            # se ainda nao tiver o git; feche e reabra o terminal
+git clone https://github.com/Caiobers/SMART-TV-HACK.git C:\Lumen
+```
+
+Depois, para cada atualizacao, dentro de `C:\Lumen`:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\atualizar.ps1
+```
+
+Ele faz `git pull`, compila e reinstala na TV. `backups\`, `keystore\`, `tv.txt` e `launcher\assets\logos\playstation.png`
+ficam nessa pasta e nao vao para o GitHub (estao no `.gitignore`).
+
 ### Sobre o congelamento
 - Usa exclusivamente `pm disable-user --user 0` — reversível, nada é desinstalado.
 - Pergunta pacote a pacote. Launcher de fábrica e recomendações vêm com padrão **Sim**; sugestões de telemetria detectadas pelo nome vêm com padrão **Não** (revise).
