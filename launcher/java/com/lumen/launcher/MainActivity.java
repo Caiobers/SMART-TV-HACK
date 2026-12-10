@@ -56,6 +56,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
     };
 
     private Prefs prefs;
+    private AuroraView aurora;
     private FrameLayout root, drawer, sheet;
     private LinearLayout home, drawerList;
     private TextView contTitle;
@@ -99,6 +100,9 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         root = new FrameLayout(this);
         root.setClipChildren(false);
         root.setClipToPadding(false);
+        aurora = new AuroraView(this);
+        aurora.setVisibility(View.GONE);
+        root.addView(aurora, new FrameLayout.LayoutParams(MATCH, MATCH));
         buildHome();
         bar = new TopBar(this);
         root.addView(bar, TopBar.params(prefs.barPos()));
@@ -131,6 +135,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
     protected void onResume() {
         super.onResume();
         bar.start();
+        if (!drawerOpen) aurora.start();
         loadContinue(false);
     }
 
@@ -138,6 +143,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
     protected void onPause() {
         super.onPause();
         bar.stop();
+        aurora.stop(); // outro app em primeiro plano: a animação para (zero GPU)
     }
 
     @Override
@@ -980,6 +986,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         home.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f).setDuration(240).setInterpolator(Ui.OUT).start();
         focusFirstIn(drawerList);
         home.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        aurora.stop(); // a gaveta cobre o fundo: não precisa animar
     }
 
     private void closeDrawer() {
@@ -990,6 +997,7 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         else if (dockRow.getChildCount() > 0) dockRow.getChildAt(0).requestFocus();
         drawer.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         home.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(Ui.OUT).start();
+        aurora.start();
         drawer.animate().alpha(0f).translationY(Ui.dp(56)).setDuration(220).setInterpolator(Ui.OUT).withEndAction(() -> {
             if (drawerOpen) return;
             drawer.setVisibility(View.GONE);
@@ -1221,11 +1229,23 @@ public class MainActivity extends Activity implements SharedPreferences.OnShared
         return null;
     }
 
+    private boolean isResumedCompat() {
+        return getWindow() != null && getWindow().getDecorView().isShown() && !isFinishing();
+    }
+
     static File customWallpaper(Context c) { return new File(c.getFilesDir(), "custom_wallpaper"); }
 
     private void applyWallpaper() {
         int w = prefs.wallpaper();
         int token = ++wallToken;
+        if (w == Prefs.WALL_AURORA) {
+            setWall(new android.graphics.drawable.ColorDrawable(AuroraView.BASE));
+            aurora.setVisibility(View.VISIBLE);
+            if (hasWindowFocus() || isResumedCompat()) aurora.start();
+            return;
+        }
+        aurora.stop();
+        aurora.setVisibility(View.GONE);
         if (w < WallpaperDrawable.COUNT) {
             setWall(new WallpaperDrawable(w, null));
             return;

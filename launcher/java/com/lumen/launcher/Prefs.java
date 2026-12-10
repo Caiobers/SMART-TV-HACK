@@ -22,6 +22,8 @@ final class Prefs {
     static final int WALL_FILE = 100;
     /** Imagem enviada via ADB para Android/data/<pacote>/files/wallpaper.jpg. */
     static final int WALL_ADB = 101;
+    /** Fundo "Aurora" animado (padrão). */
+    static final int WALL_AURORA = 102;
 
     final SharedPreferences sp;
 
@@ -31,7 +33,7 @@ final class Prefs {
 
     void setBarPos(int v) { sp.edit().putInt(K_BAR, v).apply(); }
 
-    int wallpaper() { return sp.getInt(K_WALL, 0); }
+    int wallpaper() { return sp.getInt(K_WALL, WALL_AURORA); }
 
     void setWallpaper(int v) {
         sp.edit().putInt(K_WALL, v).putLong(K_WALL_STAMP, System.currentTimeMillis()).apply();

@@ -15,7 +15,7 @@ Resultado esperado: APK bem abaixo de 2 MB, poucos MB de RAM, nenhum serviço em
 | Continue Assistindo | Watch Next (`content://android.media.tv/watch_next_program`) com miniatura 16:9 e barra de progresso → se vazio, apps recentes (UsageStats) → sempre um card **Retomar IPTV** quando o IPTV não publica no Watch Next. |
 | Dock | Favoritos + card **PlayStation** (troca direta de HDMI pelo `TvInputManager`) + atalhos para a Gaveta e os Ajustes. Segure OK para mover/remover. |
 | Gaveta | Grade alfabética (pt-BR), abre com **↓** no Dock ou pelo botão; **↑** na 1ª linha ou **Voltar** fecha. Ocultar apps sem desinstalar. |
-| Papel de parede | 5 fundos abstratos gerados por código (0 KB no APK) + imagem da TV (seletor nativo) ou enviada por ADB. Vinheta e escurecimento automáticos. |
+| Papel de parede | **Aurora animada** (padrão: manchas radiais em GPU, ciclo de 30 s, pausa fora da tela inicial) + 5 fundos abstratos gerados por código (0 KB no APK) + imagem da TV (seletor nativo) ou enviada por ADB. Vinheta e escurecimento automáticos. |
 | Ajustes | Painel lateral translúcido: personalização do launcher + atalhos nativos (Rede e Wi-Fi, Bluetooth e Controles, Imagem e Som, Aplicativos, Configurações completas). |
 
 ## Passo a passo (fluxo obrigatório de segurança)

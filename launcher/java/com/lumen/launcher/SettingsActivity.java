@@ -321,12 +321,14 @@ public class SettingsActivity extends Activity {
 
     private String wallName() {
         int w = prefs.wallpaper();
+        if (w == Prefs.WALL_AURORA) return "Aurora animada";
         if (w < WallpaperDrawable.COUNT) return WallpaperDrawable.NAMES[w];
         return w == Prefs.WALL_ADB ? "Imagem via ADB" : "Imagem da TV";
     }
 
     private void wallPage() {
         int cur = prefs.wallpaper();
+        choice("Aurora animada", cur == Prefs.WALL_AURORA, () -> prefs.setWallpaper(Prefs.WALL_AURORA));
         for (int i = 0; i < WallpaperDrawable.COUNT; i++) {
             final int idx = i;
             choice(WallpaperDrawable.NAMES[i], cur == i, () -> prefs.setWallpaper(idx));
