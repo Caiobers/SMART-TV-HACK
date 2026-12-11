@@ -71,7 +71,8 @@ public final class PlayerActivity extends Activity {
     public static final String EXTRA_MODE = "mode", EXTRA_CID = "cid", EXTRA_ID = "id",
             EXTRA_URL = "url", EXTRA_TITLE = "title", EXTRA_SUB = "sub", EXTRA_KEY = "skey",
             EXTRA_KIND = "kind", EXTRA_POSTER = "poster", EXTRA_RESUME = "resume";
-    private static final long HIDE_MS = 3000;
+    private static final long HIDE_MS = 4000; // barra de progresso some em até 4 s
+    private static final long PANEL_MS = 5000; // Áudio e legendas fecha sozinho se nada for escolhido
 
     public static Intent live(Context c, String cid, long itemId) {
         return new Intent(c, PlayerActivity.class).putExtra(EXTRA_MODE, "live").putExtra(EXTRA_CID, cid).putExtra(EXTRA_ID, itemId);
@@ -241,7 +242,7 @@ public final class PlayerActivity extends Activity {
         txl.leftMargin = Theme.dp(18);
         top.addView(tx, txl);
         infoTime = Theme.text(this, "", Theme.T_HEADLINE, Theme.TEXT, Theme.SEMI);
-        top.addView(infoTime);
+        infoTime.setVisibility(View.GONE); // sem relógio no player
         infoBar.addView(top);
         LinearLayout prog = new LinearLayout(this);
         prog.setOrientation(LinearLayout.HORIZONTAL);
@@ -426,7 +427,7 @@ public final class PlayerActivity extends Activity {
         infoNum.setText(liveMode && m.number > 0 ? "Canal " + m.number : "");
         infoTitle.setText(m.title);
         infoSub.setText(m.subtitle == null ? "" : m.subtitle);
-        String logo = liveMode ? m.poster : vodPoster;
+        String logo = liveMode ? m.poster : null; // filmes/episódios: só o título, sem a miniatura
         ((View) infoLogo.getParent()).setVisibility(logo == null ? View.GONE : View.VISIBLE);
         Images.load(infoLogo, logo, Theme.dp(80), Theme.dp(46));
         timeLeft.setText("");
@@ -579,8 +580,40 @@ public final class PlayerActivity extends Activity {
 
     // ---------- Áudio e Legendas ----------
 
+    private boolean choosingResume, resumeAsked;
+
+    /** "Retomar 1:02:15" ou "Assistir do começo", no mesmo painel de vidro, antes de o vídeo começar. */
+    private void askResume(long resume) {
+        choosingResume = true;
+        spinner.setVisibility(View.GONE);
+        panel.removeAllViews();
+        panel.addView(Theme.eyebrow(this, "Continuar assistindo"));
+        TextView t = Theme.text(this, current.title, Theme.T_HEADLINE, Theme.TEXT, Theme.BOLD);
+        t.setSingleLine(false);
+        t.setMaxLines(2);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
+        tl.topMargin = Theme.dp(6);
+        tl.bottomMargin = Theme.dp(10);
+        panel.addView(t, tl);
+        View first = option("Retomar " + clock(resume), false, () -> {
+            choosingResume = false;
+            start(current, resume);
+            showInfo();
+        });
+        option("Assistir do começo", false, () -> {
+            choosingResume = false;
+            start(current, 0);
+            showInfo();
+        });
+        panel.setVisibility(View.VISIBLE);
+        panel.setAlpha(0f);
+        panel.setTranslationX(Theme.dp(30));
+        panel.animate().alpha(1f).translationX(0).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
+        first.requestFocus();
+    }
+
     private void showPanel() {
-        if (player == null) return;
+        if (player == null || choosingResume) return;
         hideGuide();
         panel.removeAllViews();
         View favOpt = null;
@@ -645,6 +678,7 @@ public final class PlayerActivity extends Activity {
         panel.setAlpha(0f);
         panel.setTranslationX(Theme.dp(30));
         panel.animate().alpha(1f).translationX(0).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
+        armPanelTimer();
         if (favOpt != null) favOpt.requestFocus();
         else if (firstBtn != null) firstBtn.requestFocus();
         else if (panel.getChildCount() > 0) panel.getChildAt(panel.getChildCount() - 1).requestFocus();
@@ -699,7 +733,18 @@ public final class PlayerActivity extends Activity {
         return sb.toString();
     }
 
+    private final Runnable panelTimeout = () -> {
+        if (!choosingResume) hidePanel();
+    };
+
+    /** (Re)começa a contagem para fechar o painel sozinho. */
+    private void armPanelTimer() {
+        panel.removeCallbacks(panelTimeout);
+        if (!choosingResume) panel.postDelayed(panelTimeout, PANEL_MS);
+    }
+
     private void hidePanel() {
+        panel.removeCallbacks(panelTimeout);
         if (panel.getVisibility() != View.VISIBLE) return;
         panel.animate().alpha(0f).translationX(Theme.dp(30)).setDuration(Theme.DUR_FAST).setInterpolator(Theme.OUT)
                 .withEndAction(() -> panel.setVisibility(View.GONE)).start();
@@ -719,7 +764,6 @@ public final class PlayerActivity extends Activity {
                     timeRight.setText("-" + clock(dur - pos));
                 }
             }
-            infoTime.setText(new SimpleDateFormat("HH:mm", new Locale("pt", "BR")).format(new Date()));
             infoBar.postDelayed(this, 500);
         }
     };
@@ -733,7 +777,7 @@ public final class PlayerActivity extends Activity {
     private void showInfo() {
         infoBar.animate().alpha(1f).translationY(0).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
         infoBar.removeCallbacks(hideInfoTask);
-        if (player == null || player.isPlaying() || liveMode) infoBar.postDelayed(hideInfoTask, HIDE_MS);
+        infoBar.postDelayed(hideInfoTask, HIDE_MS);
     }
 
     private void hideInfo() {
@@ -756,6 +800,7 @@ public final class PlayerActivity extends Activity {
     public boolean dispatchKeyEvent(KeyEvent e) {
         boolean overlay = guide.getVisibility() == View.VISIBLE || panel.getVisibility() == View.VISIBLE;
         int code = e.getKeyCode();
+        if (overlay && panel.getVisibility() == View.VISIBLE) armPanelTimer(); // mexeu no painel: conta de novo
         if (overlay && code != KeyEvent.KEYCODE_BACK) {
             if (code == KeyEvent.KEYCODE_DPAD_RIGHT && guide.getVisibility() == View.VISIBLE && e.getAction() == KeyEvent.ACTION_DOWN) {
                 hideGuide();
@@ -870,6 +915,10 @@ public final class PlayerActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (choosingResume) {
+            finish();
+            return;
+        }
         if (panel.getVisibility() == View.VISIBLE) {
             hidePanel();
             return;
@@ -950,11 +999,16 @@ public final class PlayerActivity extends Activity {
         } else if (current != null && current.url != null) {
             long resume = current.skey == null ? 0 : Db.get(this).resumePos(current.skey);
             if (player != null && player.getCurrentPosition() > 0) resume = player.getCurrentPosition();
-            start(current, resume > 0 ? resume : C.TIME_UNSET);
             bindInfo(current);
-            showInfo();
-            if (resume > 0) {
-                spinner.setText("Retomando de " + clock(resume));
+            if (resume > 0 && !resumeAsked) {
+                // Já tinha começado: pergunta antes de tocar.
+                resumeAsked = true;
+                askResume(resume);
+            } else {
+                resumeAsked = true;
+                start(current, resume > 0 ? resume : C.TIME_UNSET);
+                showInfo();
+                if (resume > 0) spinner.setText("Retomando de " + clock(resume));
             }
         }
     }
