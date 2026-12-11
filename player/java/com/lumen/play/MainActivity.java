@@ -96,6 +96,17 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         handleIntent(getIntent());
         if (b == null && !WatchNext.ACTION_RESUME.equals(getIntent().getAction()) && !getIntent().getBooleanExtra("sameUser", false) && !getIntent().getBooleanExtra("configured", false)
                 && Users.askOnStart(this) && Store.configured(this)) showWho(true);
+        if (Users.needsName(this)) root.post(this::askFirstName);
+    }
+
+    /** Versão solta, primeiro acesso: cria e nomeia a primeira pessoa (dá para mudar depois em Ajustes › Pessoas). */
+    private void askFirstName() {
+        if (!Users.needsName(this) || overlay != null) return;
+        openPopup(new com.lumen.play.screens.InputScreen(this, this, "Bem-vindo! Como você se chama?", "", v -> {
+            Users.rename(this, Users.active(this), v);
+            hint("Olá, " + Users.name(this, Users.active(this)) + "! Em Ajustes › Pessoas dá para criar mais pessoas.");
+            refreshAll();
+        }));
     }
 
     @Override

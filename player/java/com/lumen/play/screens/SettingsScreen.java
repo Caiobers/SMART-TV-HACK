@@ -64,7 +64,7 @@ public final class SettingsScreen implements Screen {
         gallery.setClipToPadding(false);
         col.addView(gallery, lp(-1, 6));
 
-        section("pessoas", "Pessoas", "Caio e Luana, quem pergunta ao abrir");
+        section("pessoas", "Pessoas", "Criar, editar e quem pergunta ao abrir");
         buildUsers();
         section("lista", "Sua lista", "Conta, atualizar e trocar de lista");
         buildAccount();
@@ -336,6 +336,19 @@ public final class SettingsScreen implements Screen {
             if (firstUser == null || on) firstUser = b;
         }
         usersPanel.addView(r, lp(-2, 16));
+        // Criar e editar sem precisar segurar OK.
+        LinearLayout ar = row();
+        GlassButton create = new GlassButton(c, "+ Criar pessoa");
+        GlassButton editP = new GlassButton(c, "Editar " + Users.name(c, active));
+        addButton(ar, create);
+        addButton(ar, editP);
+        usersPanel.addView(ar, lp(-2, 12));
+        create.setOnClickListener(v -> host.openPopup(new InputScreen(c, host, "Nova pessoa", "", name -> {
+            String id = Users.add(c, name);
+            host.hint(Users.name(c, id) + " foi criada. OK no nome escolhe quem está assistindo.");
+            fillUsers();
+        })));
+        editP.setOnClickListener(v -> personMenu(Users.active(c)));
         choice(usersPanel, "Perguntar \"Quem está assistindo?\" ao abrir", new String[] {"Sim", "Não"},
                 Users.askOnStart(c) || Users.all(c).size() < 2 ? 0 : 1, i -> Users.setAskOnStart(c, i == 0));
     }

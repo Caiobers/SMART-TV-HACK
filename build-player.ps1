@@ -3,6 +3,9 @@
 # Na primeira vez baixa o Media3 (ExoPlayer) do Maven do Google para build\deps (precisa de internet).
 # O R8 remove tudo do Media3 que o app nao usa, para o APK ficar pequeno.
 # Saida: build\lumen-play.apk
+# -Solto: versao para dar a outras pessoas, sem as pessoas Caio/Luana e sem as fotos de assets\avatars.
+#         No primeiro acesso o app pede o nome de quem vai usar. Saida: build\holos-tv-solto.apk
+param([switch]$Solto)
 . "$PSScriptRoot\scripts\common.ps1"
 . "$PSScriptRoot\scripts\media3-deps.ps1"
 $ErrorActionPreference = 'Stop'
@@ -99,11 +102,19 @@ try { Invoke-Step "$bt\aapt.exe" (@('add', "$tmp\base.apk") + $dexFiles) } final
 # ("assets/avatars\caio.png") e o app nao acha. Adiciona com caminhos relativos de barra normal.
 if (Test-Path "$src\assets") {
     $assetFiles = @(Get-ChildItem "$src\assets" -Recurse -File | Where-Object { $_.Name -ne 'LEIA-ME.txt' } |
+        Where-Object { -not ($Solto -and $_.FullName -like "*\avatars\*") } |
         ForEach-Object { 'assets/' + ($_.FullName.Substring("$src\assets".Length + 1) -replace '\\', '/') })
     if ($assetFiles.Count) {
         Push-Location $src
         try { Invoke-Step "$bt\aapt.exe" (@('add', "$tmp\base.apk") + $assetFiles) } finally { Pop-Location }
     }
+}
+if ($Solto) {
+    # Marca da versao solta: o app ve assets/edition/solto e nao cria Caio/Luana.
+    New-Item -ItemType Directory -Force "$tmp\ed\assets\edition" | Out-Null
+    Set-Content -Path "$tmp\ed\assets\edition\solto" -Value 'solto' -Encoding ascii
+    Push-Location "$tmp\ed"
+    try { Invoke-Step "$bt\aapt.exe" @('add', "$tmp\base.apk", 'assets/edition/solto') } finally { Pop-Location }
 }
 Invoke-Step "$bt\zipalign.exe" @('-p', '-f', '4', "$tmp\base.apk", "$tmp\aligned.apk")
 
@@ -116,7 +127,7 @@ if (-not (Test-Path $ks)) {
         '-keysize', '2048', '-validity', '10000', '-storepass', 'android', '-keypass', 'android',
         '-dname', 'CN=Lumen Launcher')
 }
-$apk = Join-Path $out 'lumen-play.apk'
+$apk = Join-Path $out ($(if ($Solto) { 'holos-tv-solto.apk' } else { 'lumen-play.apk' }))
 Invoke-Step "$bt\apksigner.bat" @('sign', '--ks', $ks, '--ks-key-alias', 'lumen', '--ks-pass', 'pass:android',
     '--key-pass', 'pass:android', '--out', $apk, "$tmp\aligned.apk")
 

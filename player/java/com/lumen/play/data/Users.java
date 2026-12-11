@@ -18,21 +18,45 @@ public final class Users {
     private static final String[] DEFAULTS = {"Caio", "Luana"};
     public static final int[] COLORS = {0xFF0A84FF, 0xFFFF375F, 0xFF30D158, 0xFFFF9F0A, 0xFFBF5AF2, 0xFF64D2FF};
 
+    private static Boolean generic;
+
+    /**
+     * Versão "solta" (build-player.ps1 -Solto): sem pessoas pré-criadas. O APK traz o arquivo assets/edition/solto
+     * e, no primeiro acesso, o app pede o nome de quem vai usar.
+     */
+    public static boolean generic(Context c) {
+        if (generic == null) {
+            boolean g;
+            try (java.io.InputStream in = c.getAssets().open("edition/solto")) {
+                g = true;
+            } catch (java.io.IOException e) {
+                g = false;
+            }
+            generic = g;
+        }
+        return generic;
+    }
+
     private static SharedPreferences sp(Context c) {
         SharedPreferences p = c.getApplicationContext().getSharedPreferences("users", Context.MODE_PRIVATE);
         if (!p.contains("ids")) {
             SharedPreferences.Editor e = p.edit();
+            String[] names = generic(c) ? new String[] {""} : DEFAULTS;
             StringBuilder ids = new StringBuilder();
-            for (int i = 0; i < DEFAULTS.length; i++) {
+            for (int i = 0; i < names.length; i++) {
                 String id = "u" + (i + 1);
                 if (ids.length() > 0) ids.append(',');
                 ids.append(id);
-                e.putString("name_" + id, DEFAULTS[i]).putInt("color_" + id, i % COLORS.length);
+                e.putString("name_" + id, names[i]).putInt("color_" + id, i % COLORS.length);
             }
-            e.putString("ids", ids.toString()).putInt("next", DEFAULTS.length + 1).putString("active", "u1").commit();
+            if (generic(c)) e.putBoolean("needs_name", true);
+            e.putString("ids", ids.toString()).putInt("next", names.length + 1).putString("active", "u1").commit();
         }
         return p;
     }
+
+    /** Primeiro acesso da versão solta: ainda falta dar nome à primeira pessoa. */
+    public static boolean needsName(Context c) { return sp(c).getBoolean("needs_name", false); }
 
     public static List<String> all(Context c) {
         return new ArrayList<>(Arrays.asList(sp(c).getString("ids", "u1").split(",")));
@@ -45,7 +69,10 @@ public final class Users {
         com.lumen.play.util.ContinueProvider.changed(c);
     }
 
-    public static String name(Context c, String id) { return sp(c).getString("name_" + id, "Usuário"); }
+    public static String name(Context c, String id) {
+        String n = sp(c).getString("name_" + id, "");
+        return n.isEmpty() ? "Você" : n;
+    }
 
     public static int color(Context c, String id) { return COLORS[sp(c).getInt("color_" + id, 0) % COLORS.length]; }
 
@@ -57,7 +84,7 @@ public final class Users {
 
     public static void rename(Context c, String id, String name) {
         if (name == null || name.trim().isEmpty()) return;
-        sp(c).edit().putString("name_" + id, name.trim()).commit();
+        sp(c).edit().putString("name_" + id, name.trim()).putBoolean("needs_name", false).commit();
     }
 
     public static String add(Context c, String name) {
