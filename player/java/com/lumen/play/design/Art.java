@@ -114,18 +114,38 @@ public final class Art extends Drawable {
         if (layout == null || layoutW != tw) {
             tp.setColor(0xFFFFFFFF);
             tp.setTypeface(Theme.HEAVY);
-            tp.setTextSize(w * 0.135f);
             tp.setLetterSpacing(-0.02f);
-            String t = title.toUpperCase(java.util.Locale.ROOT);
-            layout = StaticLayout.Builder.obtain(t, 0, t.length(), tp, tw)
-                    .setAlignment(Layout.Alignment.ALIGN_CENTER).setLineSpacing(0, 0.92f).setIncludePad(false)
-                    .setMaxLines(3).setEllipsize(android.text.TextUtils.TruncateAt.END).build();
+            String t = title.toUpperCase(java.util.Locale.ROOT).trim();
+            // Sem quebrar palavra no meio: diminui a letra até a palavra mais longa caber na largura e o título
+            // inteiro caber em até 4 linhas na metade de baixo da capa, centralizado e com as linhas equilibradas.
+            float size = w * 0.135f, min = w * 0.06f;
+            String[] words = t.split("\\s+");
+            while (true) {
+                tp.setTextSize(size);
+                float longest = 0;
+                for (String wd : words) longest = Math.max(longest, tp.measureText(wd));
+                StaticLayout l = build(t, tw);
+                boolean cut = l.getLineCount() > 0 && l.getEllipsisCount(l.getLineCount() - 1) > 0;
+                if ((longest <= tw && !cut && l.getHeight() <= h * 0.5f) || size <= min) {
+                    layout = l;
+                    break;
+                }
+                size *= 0.92f;
+            }
             layoutW = tw;
         }
         c.save();
         c.translate((w - tw) / 2f, h - layout.getHeight() - h * 0.07f);
         layout.draw(c);
         c.restore();
+    }
+
+    private StaticLayout build(String t, int tw) {
+        StaticLayout.Builder b = StaticLayout.Builder.obtain(t, 0, t.length(), tp, tw)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER).setLineSpacing(0, 0.92f).setIncludePad(false)
+                .setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED).setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
+                .setMaxLines(4).setEllipsize(android.text.TextUtils.TruncateAt.END);
+        return b.build();
     }
 
     /** Logotipo de exemplo: wordmark limpo sobre o card, com a cor da "marca" no detalhe. */
