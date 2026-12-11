@@ -477,7 +477,22 @@ public final class CatalogScreen implements Screen {
 
     @Override
     public boolean onBack() {
-        if ((cats.hasFocus() || catSearch.hasFocus()) && catSearch.clear()) return true;
+        // Voltar com a busca aberta: limpa e recolhe para a lupa, devolvendo o foco à lista.
+        if (catSearch.hasFocus()) {
+            catSearch.clear();
+            cats.requestFocus();
+            return true;
+        }
+        if (titleSearch.hasFocus()) {
+            if (titleSearch.clearSilently()) {
+                query = "";
+                loadItems();
+            }
+            if (grid.getCount() > 0) grid.requestFocus();
+            else cats.requestFocus();
+            return true;
+        }
+        if (cats.hasFocus() && catSearch.clear()) return true;
         if ((grid.hasFocus() || titleSearch.hasFocus()) && titleSearch.clearSilently()) {
             query = "";
             loadItems();

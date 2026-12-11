@@ -667,7 +667,22 @@ public final class LiveScreen implements Screen {
 
     @Override
     public boolean onBack() {
-        if ((cats.hasFocus() || catSearch.hasFocus()) && catSearch.clear()) return true;
+        // Voltar com a busca aberta: limpa e recolhe para a lupa, devolvendo o foco à lista.
+        if (catSearch.hasFocus()) {
+            catSearch.clear();
+            cats.requestFocus();
+            return true;
+        }
+        if (chanSearch.hasFocus()) {
+            if (chanSearch.clearSilently()) {
+                query = "";
+                loadChannels();
+            }
+            if (chans.getCount() > 0) chans.requestFocus();
+            else cats.requestFocus();
+            return true;
+        }
+        if (cats.hasFocus() && catSearch.clear()) return true;
         if ((chans.hasFocus() || chanSearch.hasFocus()) && chanSearch.clearSilently()) {
             query = "";
             loadChannels();

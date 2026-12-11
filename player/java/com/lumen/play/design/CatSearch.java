@@ -34,7 +34,7 @@ public final class CatSearch extends GlassField {
         this.sink = sink;
         setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, Theme.T_BODY - 1);
         setPadding(Theme.dp(14), Theme.dp(10), Theme.dp(14), Theme.dp(10));
-        setCompoundDrawablePadding(Theme.dp(8));
+        compact();
         setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         addTextChangedListener(new TextWatcher() {

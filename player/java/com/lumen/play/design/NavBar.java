@@ -86,7 +86,7 @@ public final class NavBar extends FrameLayout {
     }
 
     /** Lupa desenhada à mão (sem ícones/fontes extras no APK). */
-    private static final class Lens extends android.graphics.drawable.Drawable {
+    static final class Lens extends android.graphics.drawable.Drawable {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         Lens() {

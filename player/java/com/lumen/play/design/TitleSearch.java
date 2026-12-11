@@ -26,6 +26,7 @@ public final class TitleSearch extends GlassField {
         fire = () -> listener.changed(value());
         setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, Theme.T_BODY);
         setPadding(Theme.dp(16), Theme.dp(10), Theme.dp(16), Theme.dp(10));
+        compact();
         setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         addTextChangedListener(new TextWatcher() {
@@ -54,7 +55,7 @@ public final class TitleSearch extends GlassField {
     }
 
     /** "Buscar em Ação". */
-    public void setScope(String name) { setHint(name == null || name.isEmpty() ? "Buscar títulos" : "Buscar em " + name); }
+    public void setScope(String name) { setSearchHint(name == null || name.isEmpty() ? "Buscar títulos" : "Buscar em " + name); }
 
     /** Apaga o texto sem disparar a busca. true se havia texto. */
     public boolean clearSilently() {

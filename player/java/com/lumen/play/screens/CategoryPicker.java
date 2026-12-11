@@ -168,7 +168,12 @@ public final class CategoryPicker implements Screen {
 
     @Override public View view() { return root; }
     @Override public View defaultFocus() { return tabs[0]; }
-    @Override public boolean onBack() { return search.hasFocus() && search.clear(); }
+    @Override public boolean onBack() {
+        if (!search.hasFocus()) return false;
+        search.clear(); // limpa e recolhe para a lupa
+        list.requestFocus();
+        return true;
+    }
     @Override public void onShow() {}
     @Override public void onHide() {}
 }

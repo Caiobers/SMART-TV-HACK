@@ -31,10 +31,71 @@ public class GlassField extends EditText {
 
     public String value() { return getText().toString().trim(); }
 
+    // ---- Modo lupa: sem foco e vazio, o campo vira só uma lupa discreta; com foco ou texto, abre. ----
+    private boolean compact;
+    private CharSequence fullHint;
+    private NavBar.Lens lens;
+    private int openWidth = -1;
+
+    /** Liga o modo lupa (campos de busca no topo das listas). */
+    public void compact() {
+        compact = true;
+        fullHint = getHint();
+        lens = new NavBar.Lens();
+        int s = Theme.dp(18);
+        lens.setBounds(0, 0, s, s);
+        setCompoundDrawables(lens, null, null, null);
+        setCompoundDrawablePadding(Theme.dp(10));
+        addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence t, int a, int b, int d) {}
+            @Override public void onTextChanged(CharSequence t, int a, int b, int d) {}
+            @Override public void afterTextChanged(android.text.Editable e) { refresh(); }
+        });
+        refresh();
+    }
+
+    /** Texto de ajuda mostrado quando o campo está aberto. */
+    public void setSearchHint(CharSequence h) {
+        fullHint = h;
+        if (!compact) setHint(h);
+        else refresh();
+    }
+
+    private boolean collapsed() { return compact && !isFocused() && getText().length() == 0; }
+
+    private void refresh() {
+        if (!compact) return;
+        boolean c = collapsed();
+        setHint(c ? "" : fullHint);
+        int v = Theme.dp(9);
+        setPadding(c ? Theme.dp(11) : Theme.dp(14), v, c ? Theme.dp(1) : Theme.dp(14), v);
+        lens.setColor(isFocused() ? Theme.TEXT : Theme.TEXT3);
+        bg.setCornerRadius(Theme.dp(c ? 999 : 14));
+        android.view.ViewGroup.LayoutParams lp = getLayoutParams();
+        if (lp != null) {
+            if (lp.width != android.view.ViewGroup.LayoutParams.WRAP_CONTENT) openWidth = lp.width;
+            int w = c ? android.view.ViewGroup.LayoutParams.WRAP_CONTENT : openWidth;
+            if (lp.width != w) {
+                lp.width = w;
+                setLayoutParams(lp);
+            }
+        }
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        refresh();
+    }
+
     @Override
     protected void onFocusChanged(boolean focused, int direction, Rect previous) {
         super.onFocusChanged(focused, direction, previous);
         bg.setColor(focused ? 0x3DFFFFFF : 0x24FFFFFF);
         bg.setStroke(focused ? Theme.dp(1.5f) : Theme.hairline(), focused ? Theme.RIM_FOCUS : Theme.RIM);
+        if (compact) {
+            if (!focused && getText().length() == 0) { bg.setColor(0x14FFFFFF); bg.setStroke(Theme.hairline(), 0x1FFFFFFF); }
+            refresh();
+        }
     }
 }
