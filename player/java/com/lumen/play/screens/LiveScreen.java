@@ -300,7 +300,7 @@ public final class LiveScreen implements Screen {
         l.setCacheColorHint(0);
         l.setOverScrollMode(View.OVER_SCROLL_NEVER);
         l.setPadding(Theme.dp(8), Theme.dp(8), Theme.dp(8), Theme.dp(8));
-        l.setClipToPadding(false);
+        l.setClipToPadding(true); // a lista rola por baixo do campo de busca, sem passar por cima dele
         return l;
     }
 

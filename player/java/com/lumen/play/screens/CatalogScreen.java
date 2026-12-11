@@ -82,7 +82,7 @@ public final class CatalogScreen implements Screen {
         cats.setSelector(Theme.glass(0x2EFFFFFF, 0x80FFFFFF, 12));
         cats.setCacheColorHint(0);
         cats.setPadding(Theme.dp(8), Theme.dp(8), Theme.dp(8), Theme.dp(8));
-        cats.setClipToPadding(false);
+        cats.setClipToPadding(true); // a lista rola por baixo do campo de busca, sem passar por cima dele
         cats.setAdapter(catAdapter);
         catSearch = new CatSearch(c, cats, this::showCats);
         View cf = CatSearch.column(c, catSearch, cats);
@@ -100,8 +100,9 @@ public final class CatalogScreen implements Screen {
         grid.setDrawSelectorOnTop(false);
         grid.setVerticalScrollBarEnabled(false);
         grid.setClipChildren(false);
-        grid.setClipToPadding(false);
-        grid.setPadding(Theme.dp(22), Theme.dp(16), Theme.dp(22), Theme.dp(60));
+        // Recorta na borda de cima: os pôsteres rolam por baixo da busca, sem passar por cima dela.
+        grid.setClipToPadding(true);
+        grid.setPadding(Theme.dp(22), Theme.dp(22), Theme.dp(22), Theme.dp(60));
         grid.setCacheColorHint(0);
         gridAdapter = new GridAdapter();
         grid.setAdapter(gridAdapter);

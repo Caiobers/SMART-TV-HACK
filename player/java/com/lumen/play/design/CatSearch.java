@@ -100,7 +100,7 @@ public final class CatSearch extends GlassField {
         col.setOrientation(LinearLayout.VERTICAL);
         col.setBackground(Theme.glass(0x8C16161B, Theme.RIM, Theme.R_PANEL));
         col.setPadding(Theme.dp(4), Theme.dp(10), Theme.dp(4), Theme.dp(6));
-        col.setClipChildren(false);
+        col.setClipChildren(true); // nada da lista passa por cima do campo de busca
         LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(-1, -2);
         fl.leftMargin = fl.rightMargin = Theme.dp(8);
         fl.bottomMargin = Theme.dp(2);
