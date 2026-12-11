@@ -97,29 +97,34 @@ public final class LiveScreen implements Screen {
         });
         chanSearch.setScope("Todos os canais");
         View chanCol = CatSearch.column(c, chanSearch, chans);
-        // painel do canal
+        // painel do canal: prévia grande de ponta a ponta no topo, dados do canal embaixo
         LinearLayout info = new LinearLayout(c);
         info.setOrientation(LinearLayout.VERTICAL);
-        info.setPadding(Theme.dp(22), Theme.dp(22), Theme.dp(22), Theme.dp(22));
         info.setBackground(Theme.glass(0x8C16161B, Theme.RIM, Theme.R_PANEL));
+        info.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, android.graphics.Outline out) {
+                out.setRoundRect(0, 0, v.getWidth(), v.getHeight(), Theme.dp(Theme.R_PANEL));
+            }
+        });
+        info.setClipToOutline(true); // a prévia segue os cantos arredondados do painel
         // Caixa 16:9: vídeo da prévia por baixo, logo do canal por cima (some quando o vídeo começa).
         FrameLayout logoBox = new FrameLayout(c);
-        logoBox.setBackground(Theme.round(0xFF000000, Theme.R_CARD));
-        logoBox.setClipToOutline(true);
+        logoBox.setBackgroundColor(0xFF000000);
         android.view.TextureView video = new android.view.TextureView(c);
         logoBox.addView(video, new FrameLayout.LayoutParams(-1, -1));
         FrameLayout cover = new FrameLayout(c);
-        cover.setBackground(Theme.round(Theme.CARD, Theme.R_CARD));
+        cover.setBackgroundColor(Theme.CARD);
         infoArt = new View(c);
         cover.addView(infoArt, new FrameLayout.LayoutParams(-1, -1));
         infoLogo = new ImageView(c);
         infoLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         FrameLayout.LayoutParams ll = new FrameLayout.LayoutParams(-1, -1);
-        ll.setMargins(Theme.dp(36), Theme.dp(26), Theme.dp(36), Theme.dp(26));
+        ll.setMargins(Theme.dp(60), Theme.dp(40), Theme.dp(60), Theme.dp(40));
         cover.addView(infoLogo, ll);
         logoBox.addView(cover, new FrameLayout.LayoutParams(-1, -1));
         preview = new LivePreview(c, video, cover);
-        info.addView(logoBox, new LinearLayout.LayoutParams(-1, Theme.dp(220)));
+        info.addView(logoBox, new LinearLayout.LayoutParams(-1, Theme.dp(260)));
         // Prévia sempre em 16:9, do tamanho que o painel tiver.
         logoBox.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             int want = Math.round((r - l) * 9f / 16f);
@@ -128,24 +133,37 @@ public final class LiveScreen implements Screen {
                 v.post(v::requestLayout);
             }
         });
+        LinearLayout text = new LinearLayout(c);
+        text.setOrientation(LinearLayout.VERTICAL);
+        text.setPadding(Theme.dp(18), Theme.dp(12), Theme.dp(18), Theme.dp(12));
+        info.addView(text, new LinearLayout.LayoutParams(-1, 0, 1f));
+        // Linha do nome: número + nome à esquerda, Favoritar à direita (como os botões de rodapé).
+        LinearLayout nameRow = new LinearLayout(c);
+        nameRow.setOrientation(LinearLayout.HORIZONTAL);
+        nameRow.setGravity(Gravity.CENTER_VERTICAL);
         infoNum = Theme.text(c, "", Theme.T_CAPTION, Theme.TEXT3, Theme.SEMI);
-        info.addView(infoNum, lp(18));
-        infoName = Theme.text(c, "", Theme.T_TITLE + 1, Theme.TEXT, Theme.BOLD);
-        infoName.setSingleLine(false);
-        infoName.setMaxLines(2);
-        info.addView(infoName, lp(6));
+        nameRow.addView(infoNum);
+        infoName = Theme.text(c, "", Theme.T_HEADLINE + 2, Theme.TEXT, Theme.BOLD);
+        infoName.setSingleLine(true);
+        infoName.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(0, -2, 1f);
+        nl.leftMargin = Theme.dp(10);
+        nameRow.addView(infoName, nl);
         favBtn = new GlassButton(c, "☆  Favoritar canal");
-        favBtn.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, Theme.T_BODY);
-        favBtn.setPadding(Theme.dp(18), Theme.dp(10), Theme.dp(18), Theme.dp(10));
+        favBtn.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, Theme.T_CAPTION + 1);
+        favBtn.setPadding(Theme.dp(14), Theme.dp(7), Theme.dp(14), Theme.dp(7));
         favBtn.setOnClickListener(v -> toggleFav(chans.getSelectedItemPosition()));
         favBtn.setOnKeyListener((v, code, e) -> {
-            if (code == KeyEvent.KEYCODE_DPAD_RIGHT && e.getAction() == KeyEvent.ACTION_DOWN) {
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT && e.getAction() == KeyEvent.ACTION_DOWN) {
                 chans.requestFocus();
                 return true;
             }
             return false;
         });
-        info.addView(favBtn, lpw(-2, 12));
+        LinearLayout.LayoutParams fbl = new LinearLayout.LayoutParams(-2, -2);
+        fbl.leftMargin = Theme.dp(10);
+        nameRow.addView(favBtn, fbl);
+        text.addView(nameRow, new LinearLayout.LayoutParams(-1, -2));
         LinearLayout nowRow = new LinearLayout(c);
         nowRow.setOrientation(LinearLayout.HORIZONTAL);
         nowRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -158,31 +176,34 @@ public final class LiveScreen implements Screen {
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -2);
         tl.leftMargin = Theme.dp(10);
         nowRow.addView(nowTime, tl);
-        info.addView(nowRow, lp(14));
-        nowTitle = Theme.text(c, "", Theme.T_HEADLINE, Theme.TEXT, Theme.SEMI);
-        nowTitle.setSingleLine(false);
-        nowTitle.setMaxLines(2);
-        info.addView(nowTitle, lp(10));
+        nowTitle = Theme.text(c, "", Theme.T_BODY, Theme.TEXT, Theme.SEMI);
+        nowTitle.setSingleLine(true);
+        nowTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams ntl = new LinearLayout.LayoutParams(0, -2, 1f);
+        ntl.leftMargin = Theme.dp(12);
+        nowRow.addView(nowTitle, ntl);
+        text.addView(nowRow, lp(8));
         nowBar = (Cards.Bar) Cards.progress(c, 0, 3);
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, Theme.dp(3.5f));
-        bl.topMargin = Theme.dp(12);
-        info.addView(nowBar, bl);
-        nextTitle = Theme.text(c, "", Theme.T_CAPTION + 1, Theme.TEXT2, Theme.MED);
+        bl.topMargin = Theme.dp(10);
+        text.addView(nowBar, bl);
+        nextTitle = Theme.text(c, "", Theme.T_CAPTION, Theme.TEXT2, Theme.MED);
         nextTitle.setSingleLine(false);
         nextTitle.setMaxLines(3);
-        nextTitle.setLineSpacing(Theme.dp(4), 1f);
-        info.addView(nextTitle, lp(12));
-        View spacer = new View(c);
-        info.addView(spacer, new LinearLayout.LayoutParams(-1, 0, 1f));
+        nextTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        nextTitle.setLineSpacing(Theme.dp(3), 1f);
+        LinearLayout.LayoutParams xl = new LinearLayout.LayoutParams(-1, 0, 1f);
+        xl.topMargin = Theme.dp(8);
+        text.addView(nextTitle, xl);
 
-        // Painel com a prévia à esquerda (maior); categorias e canais em colunas estreitas à direita.
-        body.addView(info, new LinearLayout.LayoutParams(0, -1, 1f));
-        LinearLayout.LayoutParams kl = new LinearLayout.LayoutParams(Theme.dp(190), -1);
-        kl.leftMargin = Theme.dp(16);
-        body.addView(catCol, kl);
-        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(Theme.dp(320), -1);
+        // Categorias e canais em colunas estreitas à esquerda; prévia grande à direita.
+        body.addView(catCol, new LinearLayout.LayoutParams(Theme.dp(165), -1));
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(Theme.dp(265), -1);
         cl.leftMargin = Theme.dp(12);
         body.addView(chanCol, cl);
+        LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(0, -1, 1f);
+        il.leftMargin = Theme.dp(14);
+        body.addView(info, il);
 
         // estado vazio (sem lista / baixando)
         empty = new FrameLayout(c);
@@ -273,7 +294,11 @@ public final class LiveScreen implements Screen {
                 cats.requestFocus();
                 return true;
             }
-            if (code == KeyEvent.KEYCODE_DPAD_RIGHT && e.getAction() == KeyEvent.ACTION_DOWN) return true;
+            if (code == KeyEvent.KEYCODE_DPAD_RIGHT && e.getAction() == KeyEvent.ACTION_DOWN) {
+                // → vai para o botão Favoritar, ao lado da prévia.
+                if (favBtn.getVisibility() == View.VISIBLE) favBtn.requestFocus();
+                return true;
+            }
             if (code == KeyEvent.KEYCODE_MENU && e.getAction() == KeyEvent.ACTION_UP) {
                 toggleFav(chans.getSelectedItemPosition());
                 return true;
@@ -454,7 +479,7 @@ public final class LiveScreen implements Screen {
         markFav(m);
         // Prévia só quando o seletor está na lista de canais (não ao abrir a aba).
         preview.select(chans.hasFocus() && shown ? m.url : null);
-        infoNum.setText(m.number > 0 ? "CANAL " + m.number : "CANAL");
+        infoNum.setText(m.number > 0 ? String.valueOf(m.number) : "");
         infoArt.setBackground(m.poster == null ? new Art(Art.LOGO, m.seed, m.title) : null);
         Images.load(infoLogo, m.poster, Theme.dp(228), Theme.dp(98));
         nowTitle.setText("Carregando programação…");
@@ -585,35 +610,35 @@ public final class LiveScreen implements Screen {
             LinearLayout row = new LinearLayout(ctx);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(Theme.dp(12), Theme.dp(8), Theme.dp(14), Theme.dp(8));
+            row.setPadding(Theme.dp(6), Theme.dp(7), Theme.dp(10), Theme.dp(7));
             TextView num = Theme.text(ctx, "", Theme.T_CAPTION, Theme.TEXT3, Theme.SEMI);
             num.setGravity(Gravity.END);
-            row.addView(num, new LinearLayout.LayoutParams(Theme.dp(38), -2));
+            row.addView(num, new LinearLayout.LayoutParams(Theme.dp(28), -2));
             FrameLayout box = new FrameLayout(ctx);
             GradientDrawable g = Theme.round(0x14FFFFFF, 8);
             box.setBackground(g);
             ImageView logo = new ImageView(ctx);
             logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
             FrameLayout.LayoutParams il = new FrameLayout.LayoutParams(-1, -1);
-            il.setMargins(Theme.dp(5), Theme.dp(4), Theme.dp(5), Theme.dp(4));
+            il.setMargins(Theme.dp(3), Theme.dp(3), Theme.dp(3), Theme.dp(3));
             // Sem logo (ou logo que não carrega): iniciais do canal no lugar.
-            TextView ini = Theme.text(ctx, "", Theme.T_CAPTION, Theme.TEXT2, Theme.BOLD);
+            TextView ini = Theme.text(ctx, "", Theme.T_MICRO, Theme.TEXT2, Theme.BOLD);
             ini.setGravity(Gravity.CENTER);
             box.addView(ini, new FrameLayout.LayoutParams(-1, -1));
             box.addView(logo, il);
-            LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(Theme.dp(62), Theme.dp(38));
-            bl.leftMargin = Theme.dp(12);
+            LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(Theme.dp(46), Theme.dp(30));
+            bl.leftMargin = Theme.dp(8);
             row.addView(box, bl);
             LinearLayout texts = new LinearLayout(ctx);
             texts.setOrientation(LinearLayout.VERTICAL);
-            TextView name = Theme.text(ctx, "", Theme.T_BODY + 1, Theme.TEXT, Theme.SEMI);
+            TextView name = Theme.text(ctx, "", Theme.T_BODY, Theme.TEXT, Theme.SEMI);
             texts.addView(name);
             TextView now = Theme.text(ctx, "", Theme.T_MICRO + 0.5f, Theme.TEXT3, Theme.MED);
             LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(-1, -2);
             wl.topMargin = Theme.dp(2);
             texts.addView(now, wl);
             LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(0, -2, 1f);
-            nl.leftMargin = Theme.dp(14);
+            nl.leftMargin = Theme.dp(10);
             row.addView(texts, nl);
             TextView star = Theme.text(ctx, "★", Theme.T_BODY, 0xFFFFD60A, Theme.BOLD);
             row.addView(star);
