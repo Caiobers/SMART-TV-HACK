@@ -44,11 +44,11 @@ if ($origHome -match '/' -and $origHome -notmatch [regex]::Escape($Pkg)) {
     Invoke-Tv cmd package set-home-activity --user 0 $origHome | Out-Host
 }
 
-# Animacoes do sistema (alteradas por scripts\04-turbo.ps1): volta aos valores do backup mais antigo.
+# Animacoes e busca de Wi-Fi (alteradas por scripts\04-turbo.ps1 e 05-fluidez.ps1): volta aos valores do backup mais antigo.
 foreach ($d in $dirs) {
     $sf = Join-Path $d.FullName 'settings-global.txt'
     if (-not (Test-Path $sf)) { continue }
-    foreach ($k in @('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale')) {
+    foreach ($k in @('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale', 'wifi_scan_always_enabled')) {
         $line = Get-Content $sf | Where-Object { $_ -match "^$k=" } | Select-Object -First 1
         if ($line) {
             $v = ($line -split '=', 2)[1].Trim()
