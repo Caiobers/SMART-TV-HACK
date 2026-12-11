@@ -425,9 +425,21 @@ public final class LiveScreen implements Screen {
     private void showInfo(int pos) {
         Media m = at(pos);
         if (m == null) {
-            infoName.setText("");
+            // Categoria vazia: limpa o painel (nada do canal anterior).
+            epgFor = -1;
+            preview.select(null);
+            infoName.setText("Nenhum canal aqui");
+            infoNum.setText("");
+            infoLogo.setImageDrawable(null);
+            infoArt.setBackground(null);
+            favBtn.setVisibility(View.INVISIBLE);
+            nowTitle.setText(Db.CAT_FAV.equals(currentCid) ? "Segure OK num canal para favoritá-lo." : "");
+            nowTime.setText("");
+            nextTitle.setText("");
+            nowBar.setVisibility(View.INVISIBLE);
             return;
         }
+        favBtn.setVisibility(View.VISIBLE);
         infoName.setText(m.title);
         markFav(m);
         // Prévia só quando o seletor está na lista de canais (não ao abrir a aba).
@@ -534,10 +546,23 @@ public final class LiveScreen implements Screen {
             String[] it = items.get(pos);
             boolean cur = it[0].equals(currentCid);
             t.setText(favCats.contains(it[0]) ? it[1] + "  ★" : it[1]);
-            t.setTextColor(cur ? Theme.TEXT : Theme.TEXT2);
+            // Categoria aberta em amarelo; o foco é o vidro do seletor (assim dá para ver os dois).
+            t.setTextColor(cur ? 0xFFFFD60A : Theme.TEXT2);
             t.setTypeface(cur ? Theme.BOLD : Theme.MED);
             return t;
         }
+    }
+
+    /** "Globo News HD" -> "GN"; números ficam ("SporTV 2" -> "S2"). */
+    static String initials(String name) {
+        if (name == null) return "";
+        StringBuilder b = new StringBuilder();
+        for (String w : name.replaceAll("(?i)\\b(hd|fhd|sd|4k|uhd|h265)\\b", "").trim().split("[\\s|:\\-]+")) {
+            if (w.isEmpty()) continue;
+            b.append(Character.toUpperCase(w.charAt(0)));
+            if (b.length() == 2) break;
+        }
+        return b.toString();
     }
 
     private final class ChanAdapter extends CursorAdapter {
@@ -559,6 +584,10 @@ public final class LiveScreen implements Screen {
             logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
             FrameLayout.LayoutParams il = new FrameLayout.LayoutParams(-1, -1);
             il.setMargins(Theme.dp(5), Theme.dp(4), Theme.dp(5), Theme.dp(4));
+            // Sem logo (ou logo que não carrega): iniciais do canal no lugar.
+            TextView ini = Theme.text(ctx, "", Theme.T_CAPTION, Theme.TEXT2, Theme.BOLD);
+            ini.setGravity(Gravity.CENTER);
+            box.addView(ini, new FrameLayout.LayoutParams(-1, -1));
             box.addView(logo, il);
             LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(Theme.dp(62), Theme.dp(38));
             bl.leftMargin = Theme.dp(12);
@@ -576,7 +605,7 @@ public final class LiveScreen implements Screen {
             row.addView(texts, nl);
             TextView star = Theme.text(ctx, "★", Theme.T_BODY, 0xFFFFD60A, Theme.BOLD);
             row.addView(star);
-            row.setTag(new View[] {num, logo, name, star, now});
+            row.setTag(new View[] {num, logo, name, star, now, ini});
             return row;
         }
 
@@ -585,8 +614,23 @@ public final class LiveScreen implements Screen {
             View[] h = (View[]) v.getTag();
             int n = cu.getInt(Db.C_NUM);
             ((TextView) h[0]).setText(n > 0 ? String.valueOf(n) : "");
-            Images.load((ImageView) h[1], cu.getString(Db.C_LOGO), Theme.dp(52), Theme.dp(30));
-            ((TextView) h[2]).setText(cu.getString(Db.C_NAME));
+            String nm = cu.getString(Db.C_NAME);
+            TextView ini = (TextView) h[5];
+            ini.setText(initials(nm));
+            ini.setVisibility(View.VISIBLE);
+            ImageView logo = (ImageView) h[1];
+            String url = cu.getString(Db.C_LOGO);
+            logo.setTag(url);
+            logo.setImageDrawable(null);
+            if (url != null && !url.isEmpty()) {
+                Images.get(ctx, url, Theme.dp(52), Theme.dp(30), b -> {
+                    if (b != null && url.equals(logo.getTag())) {
+                        logo.setImageBitmap(b);
+                        ini.setVisibility(View.INVISIBLE);
+                    }
+                });
+            }
+            ((TextView) h[2]).setText(nm);
             h[3].setVisibility(favs.contains(cu.getString(Db.C_KEY)) ? View.VISIBLE : View.GONE);
             String now = cu.getColumnCount() > Db.C_NOW ? cu.getString(Db.C_NOW) : null;
             ((TextView) h[4]).setText(now == null ? "" : now);
@@ -600,6 +644,10 @@ public final class LiveScreen implements Screen {
 
     @Override
     public View defaultFocus() { return empty.getVisibility() == View.VISIBLE ? emptyBtn : chans; }
+
+    /** ↓ a partir da aba: começa pelas categorias. */
+    @Override
+    public View focusFromNav() { return empty.getVisibility() == View.VISIBLE ? emptyBtn : cats; }
 
     @Override
     public boolean onBack() {

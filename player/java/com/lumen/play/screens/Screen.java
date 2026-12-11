@@ -54,6 +54,9 @@ public interface Screen {
     /** Onde o foco cai ao descer da barra de abas. */
     View defaultFocus();
 
+    /** Onde o foco cai com ↓ na barra de abas; null = o vizinho mais próximo (padrão do Android). */
+    default View focusFromNav() { return null; }
+
     /** Voltar dentro da tela (ex.: rolar ao topo). true = consumido. */
     boolean onBack();
 

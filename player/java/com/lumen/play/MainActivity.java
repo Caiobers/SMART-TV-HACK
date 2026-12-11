@@ -458,6 +458,11 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     /** ↑ saindo do conteúdo para a barra: cai na aba da tela atual, não na aba que estiver logo acima. */
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
+        if (e.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN && e.getAction() == KeyEvent.ACTION_DOWN && overlay == null && current != null) {
+            View f = root.findFocus();
+            View to = current.focusFromNav();
+            if (f != null && isDescendant(nav, f) && to != null && to.isShown() && to.isFocusable() && to.requestFocus()) return true;
+        }
         if (e.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP && e.getAction() == KeyEvent.ACTION_DOWN && overlay == null) {
             View f = root.findFocus();
             if (f != null && !isDescendant(nav, f)) {
