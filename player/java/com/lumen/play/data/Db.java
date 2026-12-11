@@ -552,6 +552,27 @@ public final class Db extends SQLiteOpenHelper {
         return out;
     }
 
+    /**
+     * Histórico da pessoa ativa, mais recente primeiro. kind null = tudo.
+     * Cada linha: {skey, kind, name, sub, pos, dur, ts, itemId (Long ou null)}.
+     */
+    public List<Object[]> history(String kind, int limit) {
+        List<Object[]> out = new ArrayList<>();
+        String[] args = kind == null ? new String[] {u()} : new String[] {u(), kind};
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT h.skey, h.kind, h.name, h.sub, h.pos, h.dur, h.ts, "
+                + "(SELECT MIN(i._id) FROM item i WHERE i.skey=h.skey) FROM hist h WHERE h.usr=? "
+                + (kind == null ? "" : "AND h.kind=? ")
+                + (app != null && Prefs.locked(app) ? "AND h.skey NOT IN (SELECT i.skey FROM item i JOIN cat k ON k.kind=i.kind "
+                        + "AND k.cid=i.cid AND k.adult=1) " : "")
+                + "ORDER BY h.ts DESC LIMIT " + limit, args)) {
+            while (c.moveToNext()) {
+                out.add(new Object[] {c.getString(0), c.getString(1), c.getString(2), c.getString(3), c.getLong(4),
+                        c.getLong(5), c.getLong(6), c.isNull(7) ? null : c.getLong(7)});
+            }
+        }
+        return out;
+    }
+
     /** Um item do histórico da pessoa ativa como Media (para retomar pelo Watch Next), ou null. */
     public Media historyItem(String skey) {
         try (Cursor c = getReadableDatabase().rawQuery("SELECT skey, kind, name, sub, logo, url, pos, dur FROM hist WHERE usr=? AND skey=?",

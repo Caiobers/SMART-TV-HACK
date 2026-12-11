@@ -78,7 +78,7 @@ public final class SettingsScreen implements Screen {
         buildSubtitles();
         section("parental", "Controle parental", "PIN para conteúdo adulto");
         buildParental();
-        section("historico", "Histórico", "Limpar o que foi assistido");
+        section("historico", "Histórico", "O que foi assistido, em lista");
         buildHistory();
         section("notebook", "Pelo notebook", "Configurar sem digitar no controle");
         buildNotebook();
@@ -139,6 +139,7 @@ public final class SettingsScreen implements Screen {
 
     private void openSection(String key) {
         open = key;
+        if (key.equals("historico")) loadHistory();
         gallery.setVisibility(View.GONE);
         for (java.util.Map.Entry<String, LinearLayout> e : pages.entrySet())
             e.getValue().setVisibility(e.getKey().equals(key) ? View.VISIBLE : View.GONE);
@@ -496,32 +497,150 @@ public final class SettingsScreen implements Screen {
 
     // ---------- histórico ----------
 
+    private LinearLayout histList;
+    private TextView histEmpty;
+    private String histKind; // null = tudo
+    private final java.util.List<GlassButton> histFilters = new java.util.ArrayList<>();
+    private static final String[][] HIST_KINDS = {{"Tudo", null}, {"Filmes", Db.VOD}, {"Séries", Db.EPISODE}, {"Canais", Db.LIVE}};
+
     private void buildHistory() {
-        LinearLayout p = panel("Histórico", "Limpar histórico");
-        note(p, "Apaga só o histórico de quem está assistindo agora. Favoritos e Minha Lista não mudam.");
+        LinearLayout p = panel("Histórico", "O que você assistiu");
+        note(p, "Histórico de quem está assistindo agora. OK abre de novo; segure OK para tirar um item da lista.");
         LinearLayout r = row();
-        String[][] opts = {{"Filmes", Db.VOD}, {"Séries", Db.EPISODE}, {"Canais", Db.LIVE}};
-        for (String[] o : opts) {
+        for (String[] o : HIST_KINDS) {
             GlassButton b = chip(o[0]);
-            b.setOnClickListener(v -> Bg.run(() -> {
-                Db.get(c).clearHistory(o[1]);
-                Bg.ui(() -> {
-                    host.hint("Histórico de " + o[0].toLowerCase() + " apagado (" + Users.name(c, Users.active(c)) + ").");
-                    host.refreshAll();
-                });
-            }));
+            b.setOnClickListener(v -> {
+                histKind = o[1];
+                loadHistory();
+            });
+            histFilters.add(b);
             addButton(r, b);
         }
-        GlassButton all = chip("Tudo");
-        all.setOnClickListener(v -> Bg.run(() -> {
-            Db.get(c).clearHistory(Db.VOD, Db.EPISODE, Db.LIVE);
+        p.addView(r, lp(-2, 16));
+        histList = new LinearLayout(c);
+        histList.setOrientation(LinearLayout.VERTICAL);
+        histList.setClipChildren(false);
+        histList.setClipToPadding(false);
+        p.addView(histList, lp(-1, 14));
+        histEmpty = note(p, "Nada assistido por aqui ainda.");
+        histEmpty.setVisibility(View.GONE);
+
+        LinearLayout q = panel("Histórico", "Limpar histórico");
+        note(q, "Apaga só o histórico de quem está assistindo agora. Favoritos e Minha Lista não mudam.");
+        LinearLayout r2 = row();
+        for (String[] o : HIST_KINDS) {
+            GlassButton b = chip(o[0]);
+            String[] kinds = o[1] == null ? new String[] {Db.VOD, Db.EPISODE, Db.LIVE} : new String[] {o[1]};
+            String what = o[1] == null ? "Todo o histórico" : "O histórico de " + o[0].toLowerCase();
+            b.setOnClickListener(v -> host.openPopup(new ConfirmScreen(c, host,
+                    what + " de " + Users.name(c, Users.active(c)) + " vai ser apagado. Continuar?", "Apagar", () -> Bg.run(() -> {
+                        Db.get(c).clearHistory(kinds);
+                        Bg.ui(() -> {
+                            host.hint("Histórico apagado (" + Users.name(c, Users.active(c)) + ").");
+                            host.refreshAll();
+                            loadHistory();
+                        });
+                    }))));
+            addButton(r2, b);
+        }
+        q.addView(r2, lp(-2, 16));
+    }
+
+    /** Recarrega a lista do histórico com o filtro escolhido. */
+    private void loadHistory() {
+        for (int i = 0; i < histFilters.size(); i++) {
+            String k = HIST_KINDS[i][1];
+            mark(histFilters.get(i), HIST_KINDS[i][0], k == null ? histKind == null : k.equals(histKind));
+        }
+        String kind = histKind;
+        Bg.run(() -> {
+            java.util.List<Object[]> rows = Db.get(c).history(kind, 60);
             Bg.ui(() -> {
-                host.hint("Histórico apagado (" + Users.name(c, Users.active(c)) + ").");
-                host.refreshAll();
+                boolean had = histList.hasFocus();
+                histList.removeAllViews();
+                for (Object[] h : rows) histList.addView(histRow(h), lp(-1, histList.getChildCount() == 0 ? 0 : 8));
+                histEmpty.setVisibility(rows.isEmpty() ? View.VISIBLE : View.GONE);
+                if (had) {
+                    if (histList.getChildCount() > 0) histList.getChildAt(0).requestFocus();
+                    else if (!histFilters.isEmpty()) histFilters.get(0).requestFocus();
+                }
+            });
+        });
+    }
+
+    private View histRow(Object[] h) {
+        String skey = (String) h[0], kind = (String) h[1], name = (String) h[2], sub = (String) h[3];
+        long pos = (Long) h[4], dur = (Long) h[5], ts = (Long) h[6];
+        Long itemId = (Long) h[7];
+        com.lumen.play.design.FocusCard card = new com.lumen.play.design.FocusCard(c, 14);
+        card.setFill(0x14FFFFFF, 0xE62A2A30);
+        card.focusScale = 1.02f;
+        LinearLayout row = row();
+        row.setPadding(Theme.dp(16), Theme.dp(11), Theme.dp(16), Theme.dp(11));
+        String type = Db.LIVE.equals(kind) ? "CANAL" : Db.EPISODE.equals(kind) ? "SÉRIE" : "FILME";
+        TextView badge = Theme.text(c, type, Theme.T_MICRO, Theme.TEXT2, Theme.BOLD);
+        badge.setLetterSpacing(0.08f);
+        badge.setGravity(Gravity.CENTER);
+        badge.setPadding(0, Theme.dp(4), 0, Theme.dp(4));
+        badge.setBackground(Theme.round(0x1FFFFFFF, 6));
+        row.addView(badge, new LinearLayout.LayoutParams(Theme.dp(58), -2));
+        LinearLayout tx = new LinearLayout(c);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        TextView t = Theme.text(c, name == null ? "" : name, Theme.T_BODY, Theme.TEXT, Theme.SEMI);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tx.addView(t);
+        String meta = sub == null || sub.isEmpty() ? "" : sub;
+        if (!Db.LIVE.equals(kind) && dur > 0) {
+            int pct = (int) Math.min(100, pos * 100 / dur);
+            meta = (meta.isEmpty() ? "" : meta + "  ·  ") + (pct >= 95 ? "Assistido" : pct + "% assistido");
+        }
+        if (!meta.isEmpty()) {
+            TextView m = Theme.text(c, meta, Theme.T_CAPTION, Theme.TEXT3, Theme.MED);
+            m.setSingleLine(true);
+            m.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            tx.addView(m, lp(-1, 2));
+        }
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
+        tl.leftMargin = Theme.dp(14);
+        row.addView(tx, tl);
+        TextView when = Theme.text(c, ago(ts), Theme.T_CAPTION, Theme.TEXT3, Theme.MED);
+        LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(-2, -2);
+        wl.leftMargin = Theme.dp(14);
+        row.addView(when, wl);
+        card.addView(row, new FrameLayout.LayoutParams(-1, -2));
+        card.setContentDescription(name);
+        card.setOnClickListener(v -> Bg.run(() -> {
+            Db db = Db.get(c);
+            com.lumen.play.data.Media m = Db.LIVE.equals(kind) ? null : db.historyItem(skey);
+            Bg.ui(() -> {
+                if (Db.LIVE.equals(kind)) {
+                    if (itemId != null) host.playChannel(Db.CAT_RECENT, itemId);
+                    else host.hint("Esse canal não está mais na lista.");
+                } else if (m != null) host.playVod(m);
             });
         }));
-        addButton(r, all);
-        p.addView(r, lp(-2, 16));
+        card.setOnLongClickListener(v -> {
+            host.openPopup(new ConfirmScreen(c, host, "Remover " + name + " do histórico?", "Remover", () -> Bg.run(() -> {
+                Db.get(c).removeHistory(skey);
+                Bg.ui(() -> {
+                    host.refreshAll();
+                    loadHistory();
+                });
+            })));
+            return true;
+        });
+        return card;
+    }
+
+    /** "agora", "há 5 min", "há 3 h", "ontem", "12/11". */
+    private static String ago(long ts) {
+        long d = System.currentTimeMillis() - ts;
+        if (d < 60_000) return "agora";
+        if (d < 3_600_000) return "há " + d / 60_000 + " min";
+        if (d < 86_400_000) return "há " + d / 3_600_000 + " h";
+        if (d < 2 * 86_400_000L) return "ontem";
+        return new java.text.SimpleDateFormat("dd/MM", java.util.Locale.getDefault()).format(new java.util.Date(ts));
     }
 
     // ---------- várias listas ----------

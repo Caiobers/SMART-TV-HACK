@@ -36,14 +36,16 @@ public class GlassField extends EditText {
     private CharSequence fullHint;
     private NavBar.Lens lens;
     private int openWidth = -1;
+    private float openSize;
 
     /** Liga o modo lupa (campos de busca no topo das listas). */
     public void compact() {
         compact = true;
         fullHint = getHint();
         lens = new NavBar.Lens();
-        int s = Theme.dp(18);
+        int s = Theme.dp(15);
         lens.setBounds(0, 0, s, s);
+        openSize = getTextSize();
         setCompoundDrawables(lens, null, null, null);
         setCompoundDrawablePadding(Theme.dp(10));
         addTextChangedListener(new android.text.TextWatcher() {
@@ -67,8 +69,10 @@ public class GlassField extends EditText {
         if (!compact) return;
         boolean c = collapsed();
         setHint(c ? "" : fullHint);
-        int v = Theme.dp(9);
-        setPadding(c ? Theme.dp(11) : Theme.dp(14), v, c ? Theme.dp(1) : Theme.dp(14), v);
+        // Recolhida: texto minúsculo para a altura ficar só a da lupa (um botão redondo pequeno).
+        setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, c ? Theme.dp(4) : openSize);
+        int v = c ? Theme.dp(8) : Theme.dp(9);
+        setPadding(c ? Theme.dp(8) : Theme.dp(14), v, c ? Theme.dp(4) : Theme.dp(14), v);
         lens.setColor(isFocused() ? Theme.TEXT : Theme.TEXT3);
         bg.setCornerRadius(Theme.dp(c ? 999 : 14));
         android.view.ViewGroup.LayoutParams lp = getLayoutParams();

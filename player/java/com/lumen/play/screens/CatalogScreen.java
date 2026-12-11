@@ -93,7 +93,7 @@ public final class CatalogScreen implements Screen {
         grid = new GridView(c);
         grid.setColumnWidth(Theme.dp(Cards.POSTER_W));
         grid.setNumColumns(GridView.AUTO_FIT);
-        grid.setStretchMode(GridView.STRETCH_SPACING_UNIFORM);
+        grid.setStretchMode(GridView.STRETCH_SPACING); // 1ª e última colunas rentes às bordas: alinham com a busca
         grid.setHorizontalSpacing(Theme.dp(18));
         grid.setVerticalSpacing(Theme.dp(10));
         grid.setSelector(new android.graphics.drawable.ColorDrawable(0));
@@ -102,7 +102,7 @@ public final class CatalogScreen implements Screen {
         grid.setClipChildren(false);
         // Recorta na borda de cima: os pôsteres rolam por baixo da busca, sem passar por cima dela.
         grid.setClipToPadding(true);
-        grid.setPadding(Theme.dp(22), Theme.dp(22), Theme.dp(22), Theme.dp(60));
+        grid.setPadding(Theme.dp(22), Theme.dp(18), Theme.dp(22), Theme.dp(10));
         grid.setCacheColorHint(0);
         gridAdapter = new GridAdapter();
         grid.setAdapter(gridAdapter);
@@ -114,14 +114,17 @@ public final class CatalogScreen implements Screen {
         titleSearch = new com.lumen.play.design.TitleSearch(c, grid, q -> {
             query = q;
             loadItems();
-        });
+        }, false); // em Filmes/Séries a busca fica sempre aberta
         titleSearch.setScope(Db.SERIES.equals(kind) ? "Todas as séries" : "Todos os filmes");
-        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(Theme.dp(460), -2);
-        tl.leftMargin = Theme.dp(22);
+        // Mesma largura da grade: começa no 1º pôster e termina no último.
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
+        tl.leftMargin = tl.rightMargin = Theme.dp(22);
         right.addView(titleSearch, tl);
         right.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1f));
         LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(0, -1, 1f);
         gl.leftMargin = Theme.dp(6);
+        // A grade termina na mesma linha da coluna de categorias (28dp do fim, contando o respiro de 10dp).
+        gl.bottomMargin = Theme.dp(18);
         body.addView(right, gl);
 
         empty = new FrameLayout(c);

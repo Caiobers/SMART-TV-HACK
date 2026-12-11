@@ -19,14 +19,24 @@ public final class TitleSearch extends GlassField {
     private boolean silent;
     private final Runnable fire;
 
-    public TitleSearch(Context c, View target, Listener l) {
+    public TitleSearch(Context c, View target, Listener l) { this(c, target, l, true); }
+
+    /** lupa = recolhe para uma lupa sem foco; false = campo sempre aberto. */
+    public TitleSearch(Context c, View target, Listener l, boolean lupa) {
         super(c, "Buscar títulos", false);
         this.target = target;
         this.listener = l;
         fire = () -> listener.changed(value());
         setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, Theme.T_BODY);
         setPadding(Theme.dp(16), Theme.dp(10), Theme.dp(16), Theme.dp(10));
-        compact();
+        if (lupa) compact();
+        else {
+            NavBar.Lens icon = new NavBar.Lens();
+            icon.setColor(Theme.TEXT3);
+            icon.setBounds(0, 0, Theme.dp(15), Theme.dp(15));
+            setCompoundDrawables(icon, null, null, null);
+            setCompoundDrawablePadding(Theme.dp(10));
+        }
         setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         addTextChangedListener(new TextWatcher() {

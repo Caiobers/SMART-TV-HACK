@@ -35,7 +35,8 @@ public final class NavBar extends FrameLayout {
         super(c);
         setClipChildren(false);
         setClipToPadding(false);
-        setPadding(Theme.dp(Theme.EDGE), Theme.dp(26), Theme.dp(Theme.EDGE), Theme.dp(34));
+        // Direita = borda do conteúdo das telas, para a engrenagem ficar no esquadro com os painéis.
+        setPadding(Theme.dp(Theme.EDGE - 16), Theme.dp(26), Theme.dp(Theme.EDGE - 16), Theme.dp(34));
         // Faixa escura atrás da barra: o conteúdo que sobe some por baixo dela em vez de aparecer pelo vidro.
         setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[] {0xE60A0A0C, 0xB30A0A0C, 0x000A0A0C}));
@@ -52,10 +53,24 @@ public final class NavBar extends FrameLayout {
             Tab t = new Tab(c, i);
             tabs[i] = t;
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            if (i > 0) lp.leftMargin = Theme.dp(2);
+            if (i > 1) lp.leftMargin = Theme.dp(2);
+            if (i == SETTINGS) continue; // a engrenagem fica fora da pílula, no canto direito
             pill.addView(t, lp);
         }
+        // Sem aba Busca: cada aba tem a sua própria busca. O índice SEARCH continua existindo para o código antigo.
+        tabs[SEARCH].setVisibility(View.GONE);
+        tabs[SEARCH].setFocusable(false);
         addView(pill, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL | Gravity.TOP));
+        // Ajustes: botão redondo de vidro sozinho no canto direito, na mesma altura da pílula.
+        LinearLayout gear = new LinearLayout(c);
+        gear.setGravity(Gravity.CENTER);
+        gear.setPadding(Theme.dp(6), Theme.dp(6), Theme.dp(6), Theme.dp(6));
+        gear.setBackground(Theme.glass(0xE616161B, 0x24FFFFFF, Theme.R_PILL));
+        gear.setClipChildren(false);
+        gear.setClipToPadding(false);
+        gear.setElevation(Theme.dp(8));
+        gear.addView(tabs[SETTINGS], new LinearLayout.LayoutParams(-2, -2));
+        addView(gear, new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.TOP));
 
         tabs[HOME].setSelectedTab(true);
     }
@@ -82,14 +97,20 @@ public final class NavBar extends FrameLayout {
         hidden = h;
         animate().translationY(h ? -Theme.dp(90) : 0).alpha(h ? 0f : 1f)
                 .setDuration(Theme.DUR + 80).setInterpolator(Theme.OUT).start();
-        for (Tab t : tabs) t.setFocusable(!h);
+        for (Tab t : tabs) t.setFocusable(!h && t.index != SEARCH);
     }
 
     /** Lupa desenhada à mão (sem ícones/fontes extras no APK). */
     static final class Lens extends android.graphics.drawable.Drawable {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-        Lens() {
+        private final boolean gear;
+
+        Lens() { this(false); }
+
+        /** gear = engrenagem em vez de lupa. */
+        Lens(boolean gear) {
+            this.gear = gear;
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(Theme.dp(1.9f));
             p.setStrokeCap(Paint.Cap.ROUND);
@@ -103,6 +124,22 @@ public final class NavBar extends FrameLayout {
         @Override
         public void draw(Canvas cv) {
             Rect b = getBounds();
+            if (gear) {
+                float s = b.width(), cx = b.exactCenterX(), cy = b.exactCenterY();
+                float w = p.getStrokeWidth();
+                cv.drawCircle(cx, cy, s * 0.29f, p);
+                cv.drawCircle(cx, cy, s * 0.11f, p);
+                p.setStrokeWidth(s * 0.16f);
+                p.setStrokeCap(Paint.Cap.BUTT);
+                for (int i = 0; i < 8; i++) {
+                    double a = Math.PI * i / 4;
+                    float dx = (float) Math.cos(a), dy = (float) Math.sin(a);
+                    cv.drawLine(cx + dx * s * 0.33f, cy + dy * s * 0.33f, cx + dx * s * 0.48f, cy + dy * s * 0.48f, p);
+                }
+                p.setStrokeWidth(w);
+                p.setStrokeCap(Paint.Cap.ROUND);
+                return;
+            }
             float s = b.width(), r = s * 0.33f, cx = b.left + s * 0.42f, cy = b.top + s * 0.42f;
             cv.drawCircle(cx, cy, r, p);
             cv.drawLine(cx + r * 0.75f, cy + r * 0.75f, b.left + s * 0.92f, b.top + s * 0.92f, p);
@@ -135,11 +172,16 @@ public final class NavBar extends FrameLayout {
             setClickable(true);
             setDefaultFocusHighlightEnabled(false);
             setBackground(bg);
-            if (index == SEARCH) {
-                lens = new Lens();
-                lens.setBounds(0, 0, Theme.dp(15), Theme.dp(15));
-                setCompoundDrawablesRelative(lens, null, null, null);
-                setCompoundDrawablePadding(Theme.dp(8));
+            if (index == SETTINGS) {
+                // Ajustes: só a engrenagem, num botão redondo.
+                setText("");
+                setContentDescription(TABS[index]);
+                lens = new Lens(true);
+                int s = Theme.dp(20);
+                lens.setBounds(0, 0, s, s);
+                setCompoundDrawables(lens, null, null, null);
+                setCompoundDrawablePadding(0);
+                setPadding(Theme.dp(9), Theme.dp(9), Theme.dp(9), Theme.dp(9));
             } else {
                 lens = null;
             }
