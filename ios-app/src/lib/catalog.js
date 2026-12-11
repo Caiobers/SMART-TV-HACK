@@ -1,0 +1,51 @@
+import { idbGet, idbSet } from './idb.js';
+import { accountKey } from './store.js';
+import { shapeCat, shapeLive, shapeSeries, shapeVod } from './xtream.js';
+
+const MAX_AGE = 12 * 3600 * 1000;
+
+/** Carrega o catálogo do cache; baixa de novo se não existir, se for velho ou se force=true. */
+export async function loadCatalog(api, account, { force = false, onStep } = {}) {
+  const key = 'catalog:' + accountKey(account);
+  if (!force) {
+    const cached = await idbGet(key).catch(() => null);
+    if (cached && Date.now() - cached.at < MAX_AGE) return cached;
+  }
+  const step = (s) => onStep && onStep(s);
+  step('Canais ao vivo');
+  const [liveCats, live] = await Promise.all([api.categories('live'), api.streams('live')]);
+  step('Filmes');
+  const [vodCats, vod] = await Promise.all([api.categories('vod'), api.streams('vod')]);
+  step('Séries');
+  const [seriesCats, series] = await Promise.all([api.categories('series'), api.streams('series')]);
+  const cat = {
+    at: Date.now(),
+    cats: { live: liveCats.map(shapeCat), movie: vodCats.map(shapeCat), series: seriesCats.map(shapeCat) },
+    live: live.map(shapeLive).sort((a, b) => a.num - b.num),
+    movie: vod.map(shapeVod),
+    series: series.map(shapeSeries),
+  };
+  await idbSet(key, cat).catch(() => {});
+  return cat;
+}
+
+export function indexCatalog(cat, hideAdult, isAdultCat) {
+  const blocked = new Set();
+  if (hideAdult) {
+    for (const k of ['live', 'movie', 'series']) for (const c of cat.cats[k]) if (isAdultCat(c.name)) blocked.add(k + c.id);
+  }
+  const ok = (it) => !blocked.has(it.type === 'live' ? 'live' + it.cat : it.type + it.cat);
+  const live = cat.live.filter(ok);
+  const movie = cat.movie.filter(ok);
+  const series = cat.series.filter(ok);
+  const byKey = new Map();
+  for (const it of live) byKey.set('live:' + it.id, it);
+  for (const it of movie) byKey.set('movie:' + it.id, it);
+  for (const it of series) byKey.set('series:' + it.id, it);
+  const cats = {
+    live: cat.cats.live.filter((c) => !blocked.has('live' + c.id)),
+    movie: cat.cats.movie.filter((c) => !blocked.has('movie' + c.id)),
+    series: cat.cats.series.filter((c) => !blocked.has('series' + c.id)),
+  };
+  return { live, movie, series, cats, byKey, at: cat.at };
+}

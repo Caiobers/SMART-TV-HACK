@@ -1,0 +1,14 @@
+{
+  "appId": "com.lumen.holostv",
+  "appName": "Holos TV",
+  "webDir": "dist",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0A0A0C",
+    "allowsLinkPreview": false,
+    "scrollEnabled": false
+  },
+  "plugins": {
+    "CapacitorHttp": { "enabled": true }
+  }
+}

@@ -1,0 +1,197 @@
+import SwiftUI
+import Capacitor
+import AVKit
+import AVFoundation
+
+public struct CapacitorView: UIViewControllerRepresentable {
+    public func makeUIViewController(context: Context) -> CAPBridgeViewController {
+        HolosBridgeViewController()
+    }
+
+    public func updateUIViewController(_ vc: CAPBridgeViewController, context: Context) {}
+}
+
+/// Ponte do Capacitor com o player nativo registrado (fica neste arquivo para não precisar
+/// mexer no project.pbxproj).
+class HolosBridgeViewController: CAPBridgeViewController {
+    override func capacitorDidLoad() {
+        super.capacitorDidLoad()
+        bridge?.registerPluginInstance(NativePlayerPlugin())
+    }
+
+    override func webViewConfiguration(for instanceConfiguration: InstanceConfiguration) -> WKWebViewConfiguration {
+        let config = super.webViewConfiguration(for: instanceConfiguration)
+        config.allowsInlineMediaPlayback = true
+        config.allowsPictureInPictureMediaPlayback = true
+        config.allowsAirPlayForMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        return config
+    }
+}
+
+/// Player em tela cheia com AVPlayerViewController: HLS (.m3u8) e MP4/MOV, Picture-in-Picture,
+/// AirPlay e rotação. Chamado do JS por `NativePlayer.play({ url, title, startAt, live })`;
+/// a promessa só resolve quando o usuário fecha o player, com { position, duration }.
+@objc(NativePlayerPlugin)
+public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewControllerDelegate {
+    public let identifier = "NativePlayerPlugin"
+    public let jsName = "NativePlayer"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "play", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise)
+    ]
+
+    private var controller: HolosPlayerViewController?
+    private var player: AVPlayer?
+    private var pendingCall: CAPPluginCall?
+    private var timeObserver: Any?
+    private var statusObserver: NSKeyValueObservation?
+    private var inPip = false
+    private var didSeek = false
+
+    @objc func play(_ call: CAPPluginCall) {
+        guard let raw = call.getString("url"), let url = URL(string: raw) else {
+            call.reject("URL inválida")
+            return
+        }
+        let startAt = call.getDouble("startAt") ?? 0
+        let title = call.getString("title") ?? ""
+        let live = call.getBool("live") ?? false
+
+        DispatchQueue.main.async {
+            self.finish(error: nil)
+
+            let session = AVAudioSession.sharedInstance()
+            try? session.setCategory(.playback, mode: .moviePlayback)
+            try? session.setActive(true)
+
+            let item = AVPlayerItem(url: url)
+            item.preferredForwardBufferDuration = live ? 4 : 0
+            let titleItem = AVMutableMetadataItem()
+            titleItem.identifier = .commonIdentifierTitle
+            titleItem.value = title as NSString
+            titleItem.extendedLanguageTag = "und"
+            item.externalMetadata = [titleItem]
+
+            let player = AVPlayer(playerItem: item)
+            player.allowsExternalPlayback = true
+            self.player = player
+            self.pendingCall = call
+            self.didSeek = startAt < 2 || live
+
+            self.statusObserver = item.observe(\.status, options: [.new]) { [weak self] it, _ in
+                DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    if it.status == .failed {
+                        self.finish(error: it.error?.localizedDescription ?? "Falha ao abrir o vídeo")
+                    } else if it.status == .readyToPlay && !self.didSeek {
+                        self.didSeek = true
+                        player.seek(to: CMTime(seconds: startAt, preferredTimescale: 600))
+                    }
+                }
+            }
+            self.timeObserver = player.addPeriodicTimeObserver(
+                forInterval: CMTime(seconds: 10, preferredTimescale: 1), queue: .main
+            ) { [weak self] _ in
+                guard let self = self else { return }
+                self.notifyListeners("progress", data: self.state())
+            }
+
+            let vc = HolosPlayerViewController()
+            vc.player = player
+            vc.delegate = self
+            vc.allowsPictureInPicturePlayback = true
+            vc.canStartPictureInPictureAutomaticallyFromInline = true
+            vc.updatesNowPlayingInfoCenter = true
+            vc.entersFullScreenWhenPlaybackBegins = true
+            vc.modalPresentationStyle = .fullScreen
+            vc.onClose = { [weak self] in
+                guard let self = self, !self.inPip else { return }
+                self.finish(error: nil)
+            }
+            self.controller = vc
+            self.bridge?.viewController?.present(vc, animated: true) {
+                player.play()
+            }
+        }
+    }
+
+    @objc func stop(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.controller?.dismiss(animated: true)
+            self.finish(error: nil)
+            call.resolve()
+        }
+    }
+
+    private func state() -> [String: Any] {
+        guard let p = player, let item = p.currentItem else { return ["position": 0, "duration": 0] }
+        let pos = CMTimeGetSeconds(p.currentTime())
+        let dur = CMTimeGetSeconds(item.duration)
+        return [
+            "position": pos.isFinite ? pos : 0,
+            "duration": dur.isFinite ? dur : 0
+        ]
+    }
+
+    /// Fecha tudo e responde a chamada pendente (com o progresso ou com o erro).
+    private func finish(error: String?) {
+        guard let call = pendingCall else { return }
+        let result = state()
+        pendingCall = nil
+        if let obs = timeObserver { player?.removeTimeObserver(obs) }
+        timeObserver = nil
+        statusObserver?.invalidate()
+        statusObserver = nil
+        player?.pause()
+        player = nil
+        inPip = false
+        if let vc = controller {
+            vc.onClose = nil
+            if vc.presentingViewController != nil { vc.dismiss(animated: true) }
+        }
+        controller = nil
+        if let error = error {
+            call.reject(error)
+        } else {
+            call.resolve(result)
+        }
+    }
+
+    // MARK: Picture-in-Picture
+
+    public func playerViewControllerWillStartPictureInPicture(_ playerViewController: AVPlayerViewController) {
+        inPip = true
+    }
+
+    public func playerViewControllerDidStopPictureInPicture(_ playerViewController: AVPlayerViewController) {
+        inPip = false
+        // Fechou o PiP no "X" sem voltar ao app: encerra e salva o progresso.
+        if controller?.presentingViewController == nil {
+            finish(error: nil)
+        }
+    }
+
+    public func playerViewController(
+        _ playerViewController: AVPlayerViewController,
+        restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void
+    ) {
+        guard let vc = controller, vc.presentingViewController == nil, let host = bridge?.viewController else {
+            completionHandler(true)
+            return
+        }
+        host.present(vc, animated: true) { completionHandler(true) }
+    }
+}
+
+/// Só para saber quando o usuário fechou o player.
+class HolosPlayerViewController: AVPlayerViewController {
+    var onClose: (() -> Void)?
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if presentingViewController == nil {
+            onClose?()
+        }
+    }
+}

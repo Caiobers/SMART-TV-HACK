@@ -1,0 +1,257 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { NavBar, Spinner } from './components/ui.jsx';
+import WebPlayer from './components/WebPlayer.jsx';
+import { indexCatalog, loadCatalog } from './lib/catalog.js';
+import { NativePlayer, isNativeIOS, unsupportedOnIOS } from './lib/player.js';
+import * as S from './lib/store.js';
+import { isAdultCat, makeApi } from './lib/xtream.js';
+import Catalog from './screens/Catalog.jsx';
+import Home from './screens/Home.jsx';
+import Live from './screens/Live.jsx';
+import Login from './screens/Login.jsx';
+import MovieDetail from './screens/MovieDetail.jsx';
+import MyList from './screens/MyList.jsx';
+import Search from './screens/Search.jsx';
+import SeriesDetail from './screens/SeriesDetail.jsx';
+import Settings from './screens/Settings.jsx';
+import Who from './screens/Who.jsx';
+
+export default function App() {
+  const [account, setAccountState] = useState(S.getAccount);
+  const [people, setPeopleState] = useState(S.getPeople);
+  const [prefs, setPrefsState] = useState(S.getPrefs);
+  const [personId, setPersonId] = useState('');
+  const [pdata, setPdata] = useState(null);
+  const [rawCat, setRawCat] = useState(null);
+  const [loading, setLoading] = useState('');
+  const [loadErr, setLoadErr] = useState('');
+  const [tab, setTab] = useState('Início');
+  const [detail, setDetail] = useState(null); // {type:'movie'|'series', item}
+  const [player, setPlayer] = useState(null);
+  const [toast, setToast] = useState('');
+  const toastT = useRef(0);
+
+  const api = useMemo(() => (account ? makeApi(account) : null), [account]);
+  const person = people.find((p) => p.id === personId) || null;
+  const cat = useMemo(() => (rawCat ? indexCatalog(rawCat, prefs.hideAdult, isAdultCat) : null), [rawCat, prefs.hideAdult]);
+
+  const say = useCallback((msg) => {
+    setToast(msg);
+    clearTimeout(toastT.current);
+    toastT.current = setTimeout(() => setToast(''), 2600);
+  }, []);
+
+  const setPrefs = (p) => {
+    S.setPrefs(p);
+    setPrefsState(p);
+  };
+  const setPeople = (p) => {
+    S.setPeople(p);
+    setPeopleState(p);
+  };
+  const setAccount = (a) => {
+    S.setAccount(a);
+    setAccountState(a);
+    setRawCat(null);
+  };
+
+  const refresh = useCallback(
+    async (force = false) => {
+      if (!api) return;
+      setLoadErr('');
+      setLoading('Conectando');
+      try {
+        const c = await loadCatalog(api, account, { force, onStep: (s) => setLoading('Baixando ' + s) });
+        setRawCat(c);
+      } catch (e) {
+        setLoadErr(e.message || String(e));
+      } finally {
+        setLoading('');
+      }
+    },
+    [api, account],
+  );
+
+  useEffect(() => {
+    if (api && !rawCat) refresh(false);
+  }, [api, rawCat, refresh]);
+
+  const choosePerson = (id) => {
+    setPersonId(id);
+    setPdata(S.getPersonData(id));
+    setPrefs({ ...prefs, lastPerson: id });
+    setTab('Início');
+  };
+
+  /** Altera os dados da pessoa atual (Minha Lista, histórico, joinhas, favoritos) e salva. */
+  const update = useCallback(
+    (fn) => {
+      setPdata((cur) => {
+        const next = fn(structuredClone(cur));
+        S.setPersonData(personId, next);
+        return next;
+      });
+    },
+    [personId],
+  );
+
+  const inList = (it) => !!pdata && pdata.myList.some((k) => k === S.itemKey(it));
+  const toggleList = (it) => {
+    const k = S.itemKey(it);
+    const had = inList(it);
+    update((d) => {
+      d.myList = had ? d.myList.filter((x) => x !== k) : [k, ...d.myList];
+      return d;
+    });
+    say(had ? 'Removido da Minha Lista' : 'Adicionado à Minha Lista');
+  };
+  const rate = (it, v) =>
+    update((d) => {
+      const k = S.itemKey(it);
+      if (d.ratings[k] === v) delete d.ratings[k];
+      else d.ratings[k] = v;
+      return d;
+    });
+  const toggleFav = (ch) => {
+    const had = pdata.favs.includes(ch.id);
+    update((d) => {
+      d.favs = had ? d.favs.filter((x) => x !== ch.id) : [ch.id, ...d.favs];
+      return d;
+    });
+    say(had ? 'Canal removido dos favoritos' : 'Canal favoritado');
+  };
+  const forget = (key) =>
+    update((d) => {
+      delete d.history[key];
+      return d;
+    });
+
+  const saveProgress = useCallback(
+    (meta, r) => {
+      if (!meta || !r) return;
+      const pos = Number(r.position) || 0;
+      const dur = Number(r.duration) || 0;
+      if (pos < 5) return;
+      update((d) => {
+        const rec = { ...meta, pos, dur, at: Date.now() };
+        d.history[meta.key] = rec;
+        if (meta.epId) d.history['ep:' + meta.epId] = { pos, dur, at: rec.at };
+        return d;
+      });
+    },
+    [update],
+  );
+
+  /**
+   * Toca um conteúdo. No iPhone/iPad usa o AVPlayer nativo (mais confiável, com PiP); se ele falhar
+   * ou se em Ajustes o player escolhido for "Web", abre o player web (hls.js / mpegts.js).
+   */
+  const play = useCallback(
+    async ({ sources, title, startAt = 0, live = false, meta = null }) => {
+      if (isNativeIOS() && unsupportedOnIOS(sources[0])) {
+        say('Formato MKV/AVI: o iOS não tem decodificador. Pode não tocar.');
+      }
+      if (prefs.engine === 'native' && isNativeIOS()) {
+        let sub;
+        try {
+          sub = await NativePlayer.addListener('progress', (d) => !live && saveProgress(meta, d));
+          const nativeSources = sources.filter((u) => !/\.ts(\?|$)/i.test(u));
+          const res = await NativePlayer.play({ url: nativeSources[0] || sources[0], title, startAt, live });
+          if (!live) saveProgress(meta, res);
+          return;
+        } catch (e) {
+          say('Player nativo falhou, tentando o player web…');
+        } finally {
+          if (sub) sub.remove();
+        }
+      }
+      setPlayer({ sources, title, startAt, live, meta });
+    },
+    [prefs.engine, saveProgress, say],
+  );
+
+  const ctx = {
+    api,
+    account,
+    cat,
+    person,
+    pdata,
+    prefs,
+    setPrefs,
+    people,
+    setPeople,
+    update,
+    say,
+    play,
+    inList,
+    toggleList,
+    rate,
+    toggleFav,
+    forget,
+    setTab,
+    refresh,
+    loading,
+    open: (item) => setDetail(item),
+    logout: () => {
+      setAccount(null);
+      setPersonId('');
+    },
+    switchPerson: () => setPersonId(''),
+  };
+
+  if (!account) return <Login onDone={(a) => setAccount(a)} />;
+  if (!person) return <Who people={people} setPeople={setPeople} onPick={choosePerson} />;
+
+  let body;
+  if (!cat) {
+    body = loadErr ? (
+      <div className="center-msg">
+        <h2>Não consegui baixar sua lista</h2>
+        <p>{loadErr}</p>
+        <div className="row-gap">
+          <button className="pill primary" onClick={() => refresh(true)}>
+            Tentar de novo
+          </button>
+          <button className="pill" onClick={() => setTab('Ajustes')}>
+            Ajustes
+          </button>
+        </div>
+        {tab === 'Ajustes' && <Settings ctx={ctx} />}
+      </div>
+    ) : (
+      <Spinner label={loading || 'Carregando'} />
+    );
+  } else {
+    body = (
+      <>
+        {tab === 'Busca' && <Search ctx={ctx} />}
+        {tab === 'Início' && <Home ctx={ctx} />}
+        {tab === 'Minha Lista' && <MyList ctx={ctx} />}
+        {tab === 'Filmes' && <Catalog ctx={ctx} kind="movie" key="movie" />}
+        {tab === 'Séries' && <Catalog ctx={ctx} kind="series" key="series" />}
+        {tab === 'TV ao Vivo' && <Live ctx={ctx} />}
+        {tab === 'Ajustes' && <Settings ctx={ctx} />}
+      </>
+    );
+  }
+
+  return (
+    <div className="app">
+      <div className="ambient" />
+      <NavBar tab={tab} onTab={setTab} person={person} onPerson={() => setPersonId('')} />
+      <main className="main">{body}</main>
+      {detail && detail.type === 'movie' && <MovieDetail ctx={ctx} item={detail} onClose={() => setDetail(null)} />}
+      {detail && detail.type === 'series' && <SeriesDetail ctx={ctx} item={detail} onClose={() => setDetail(null)} />}
+      {player && (
+        <WebPlayer
+          {...player}
+          onClose={(r) => {
+            if (!player.live) saveProgress(player.meta, r);
+            setPlayer(null);
+          }}
+        />
+      )}
+      {toast && <div className="toast glass-strong">{toast}</div>}
+    </div>
+  );
+}
