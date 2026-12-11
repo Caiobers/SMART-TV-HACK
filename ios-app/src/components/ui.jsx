@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 
-export const TABS = ['Busca', 'Início', 'Minha Lista', 'Filmes', 'Séries', 'TV ao Vivo', 'Ajustes'];
+// Mesma barra do Android: sem Busca e sem relógio; Ajustes é a engrenagem no canto direito.
+export const TABS = ['Início', 'Minha Lista', 'Filmes', 'Séries', 'TV ao Vivo'];
 
 /** Gradiente determinístico por nome (o mesmo efeito "aurora" dos cards sem arte do Android). */
 export function hueOf(s) {
@@ -25,7 +26,7 @@ export function Art({ src, name, className = '', showName = true }) {
   );
 }
 
-export function Card({ item, shape = 'poster', onClick, progress, badge, sub, onLongPress }) {
+export function Card({ item, shape = 'poster', onClick, progress, badge, sub, onLongPress, caption }) {
   const t = useRef(0);
   const long = useRef(false);
   const start = () => {
@@ -37,7 +38,7 @@ export function Card({ item, shape = 'poster', onClick, progress, badge, sub, on
     }, 550);
   };
   const end = () => clearTimeout(t.current);
-  return (
+  const btn = (
     <button
       className={`card card-${shape}`}
       onClick={() => !long.current && onClick && onClick(item)}
@@ -67,7 +68,109 @@ export function Card({ item, shape = 'poster', onClick, progress, badge, sub, on
       {shape === 'square' && <div className="sq-name">{item.name}</div>}
     </button>
   );
+  if (!caption) return btn;
+  return (
+    <div className={`captioned captioned-${shape}`}>
+      {btn}
+      <div className="caption">{item.name}</div>
+    </div>
+  );
 }
+
+export const initials = (name) =>
+  (name || '?')
+    .replace(/[^\p{L}\p{N} ]/gu, ' ')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join('')
+    .toUpperCase() || '?';
+
+export const solid = (name) => `hsl(${hueOf(name)} 42% 30%)`;
+
+/** Logo do canal; sem logo, quadrado de cor sólida com as iniciais (igual ao Android). */
+export function ChannelLogo({ ch, className = '' }) {
+  const [bad, setBad] = useState(!ch.img);
+  useEffect(() => setBad(!ch.img), [ch.img]);
+  return (
+    <div className={'chlogo ' + className} style={bad ? { background: solid(ch.name) } : undefined}>
+      {!bad ? <img src={ch.img} alt="" loading="lazy" onError={() => setBad(true)} /> : <span>{initials(ch.name)}</span>}
+    </div>
+  );
+}
+
+/** Card de canal do Início: número, ponto "ao vivo", logo (ou nome sobre cor sólida) e legenda. */
+export function ChannelCard({ ch, onClick, onLongPress }) {
+  const t = useRef(0);
+  const long = useRef(false);
+  const [bad, setBad] = useState(!ch.img);
+  const start = () => {
+    long.current = false;
+    t.current = setTimeout(() => {
+      long.current = true;
+      onLongPress && onLongPress(ch);
+    }, 550);
+  };
+  const end = () => clearTimeout(t.current);
+  return (
+    <div className="captioned captioned-channel">
+      <button
+        className="card card-channel"
+        style={bad ? { background: solid(ch.name) } : undefined}
+        onClick={() => !long.current && onClick(ch)}
+        onTouchStart={start}
+        onTouchEnd={end}
+        onTouchMove={end}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          onLongPress && onLongPress(ch);
+        }}
+      >
+        {ch.num > 0 && <span className="ch-num">{ch.num}</span>}
+        <span className="live-pip" />
+        {!bad ? <img src={ch.img} alt="" loading="lazy" onError={() => setBad(true)} /> : <span className="ch-title">{ch.name}</span>}
+      </button>
+      <div className="caption">{ch.name}</div>
+      <div className="caption sub">Ao vivo</div>
+    </div>
+  );
+}
+
+/** Lista de opções (o "segurar OK" do Android). options: [{label, danger, onClick}] */
+export function Options({ title, options, onClose }) {
+  return (
+    <div className="sheet-bg" onClick={onClose}>
+      <div className="sheet glass-strong options" onClick={(e) => e.stopPropagation()}>
+        <h2>{title}</h2>
+        {options.map((o) => (
+          <button
+            key={o.label}
+            className={'opt' + (o.danger ? ' danger' : '')}
+            onClick={() => {
+              onClose();
+              o.onClick();
+            }}
+          >
+            {o.label}
+          </button>
+        ))}
+        <button className="opt cancel" onClick={onClose}>
+          Cancelar
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export const GearIcon = () => (
+  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+    <path
+      fill="currentColor"
+      d="M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1l-.3-2.6h-4l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4L4.6 11a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1c.5.4 1.1.7 1.7 1l.4 2.6h4l.3-2.6c.6-.3 1.2-.6 1.7-1l2.4 1 2-3.4-2-1.6zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"
+    />
+  </svg>
+);
 
 export function Shelf({ title, children, action }) {
   return (
@@ -91,16 +194,7 @@ export function EmptyCard({ title, hint, onClick }) {
   );
 }
 
-function Clock() {
-  const [now, setNow] = useState(new Date());
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 15000);
-    return () => clearInterval(t);
-  }, []);
-  return <div className="clock glass">{now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</div>;
-}
-
-export function NavBar({ tab, onTab, person, onPerson }) {
+export function NavBar({ tab, onTab }) {
   const ref = useRef(null);
   useEffect(() => {
     const el = ref.current && ref.current.querySelector('.tab.on');
@@ -108,22 +202,17 @@ export function NavBar({ tab, onTab, person, onPerson }) {
   }, [tab]);
   return (
     <header className="nav">
+      <div className="nav-scrim" />
       <nav className="tabs glass" ref={ref}>
         {TABS.map((t) => (
           <button key={t} className={'tab' + (t === tab ? ' on' : '')} onClick={() => onTab(t)}>
-            {t === 'Busca' && <SearchIcon />}
             {t}
           </button>
         ))}
       </nav>
-      <div className="nav-right">
-        <Clock />
-        {person && (
-          <button className="avatar sm" style={{ background: person.color }} onClick={onPerson} title="Trocar pessoa">
-            {person.name.slice(0, 1)}
-          </button>
-        )}
-      </div>
+      <button className={'gear glass' + (tab === 'Ajustes' ? ' on' : '')} onClick={() => onTab('Ajustes')} aria-label="Ajustes">
+        <GearIcon />
+      </button>
     </header>
   );
 }
@@ -186,4 +275,67 @@ export function Grid({ items, render, page = 60, className = 'grid' }) {
       {n < items.length && <div ref={sentinel} className="sentinel" />}
     </>
   );
+}
+
+/** Lupa discreta que vira campo ao tocar e recolhe ao limpar (busca de categorias do Android). */
+export function LupaField({ value, onChange, placeholder }) {
+  const [open, setOpen] = useState(!!value);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (open && ref.current) ref.current.focus();
+  }, [open]);
+  if (!open)
+    return (
+      <button className="lupa" onClick={() => setOpen(true)} aria-label={placeholder}>
+        <SearchIcon />
+      </button>
+    );
+  return (
+    <div className="lupa-field">
+      <SearchIcon />
+      <input
+        ref={ref}
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+        onBlur={() => !value && setOpen(false)}
+        autoCorrect="off"
+        autoCapitalize="none"
+      />
+      <button
+        className="x"
+        onClick={() => {
+          onChange('');
+          setOpen(false);
+        }}
+        aria-label="Fechar busca"
+      >
+        ✕
+      </button>
+    </div>
+  );
+}
+
+/** Campo de busca fixo ("Buscar em Todos os filmes"). */
+export function SearchField({ value, onChange, placeholder }) {
+  return (
+    <div className="search-fixed">
+      <SearchIcon />
+      <input value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} autoCorrect="off" enterKeyHint="search" />
+      {value && (
+        <button className="x" onClick={() => onChange('')} aria-label="Limpar">
+          ✕
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Busca sem acentos e por palavras (como a do Android). */
+export const normText = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+export function matchWords(name, q) {
+  const words = normText(q).split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const n = normText(name);
+  return words.every((w) => n.includes(w));
 }

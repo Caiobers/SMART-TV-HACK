@@ -131,5 +131,8 @@ export function shapeCat(x) {
   return { id: String(x.category_id), name: x.category_name || 'Sem nome' };
 }
 
-const ADULT = /(adult|adulto|xxx|\+18|18\+|porn|sexy|hot\b)/i;
-export const isAdultCat = (name) => ADULT.test(name || '');
+// Mesma regra do Android (Prefs.adultName).
+const ADULT = /(adult|xxx|\+18|18\+|porn|erot|sexy|playboy|hentai)/i;
+export const isAdultCat = (name) => ADULT.test((name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+const RELEASE = /(lan.amento|estreia|estr.ia|new release)/i;
+export const isReleaseCat = (name) => RELEASE.test(name || '');

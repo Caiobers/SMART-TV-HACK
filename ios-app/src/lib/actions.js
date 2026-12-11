@@ -34,7 +34,8 @@ export function playEpisode(ctx, series, ep, startAt = 0) {
 }
 
 export function playLive(ctx, ch) {
-  ctx.play({ sources: liveSources(ctx.api, ch.id, ctx.prefs.liveFormat), title: ch.name, live: true });
+  ctx.markLive(ch);
+  return ctx.play({ sources: liveSources(ctx.api, ch.id, ctx.prefs.liveFormat), title: ch.name, live: true });
 }
 
 /** Retoma um item do histórico (Continuar Assistindo). */
@@ -46,8 +47,22 @@ export function resume(ctx, h) {
 
 export function historyLists(pdata) {
   const all = Object.entries(pdata.history)
-    .filter(([k]) => !k.startsWith('ep:'))
+    .filter(([k]) => !k.startsWith('ep:') && !k.startsWith('live:'))
     .map(([, v]) => v)
     .sort((a, b) => b.at - a.at);
   return { cont: all.filter((h) => !isFinished(h)), done: all.filter((h) => isFinished(h)) };
 }
+
+/** Canais vistos por último (mais recente primeiro). */
+export function recentChannels(pdata, cat, limit = 30) {
+  return Object.entries(pdata.history)
+    .filter(([k]) => k.startsWith('live:'))
+    .map(([k, v]) => ({ h: v, ch: cat.byKey.get(k) }))
+    .filter((x) => x.ch)
+    .sort((a, b) => b.h.at - a.h.at)
+    .slice(0, limit)
+    .map((x) => x.ch);
+}
+
+/** Ordem de "adicionados recentemente" do Android: com capa primeiro, depois os mais novos. */
+export const byRecent = (a, b) => (!a.img - !b.img) || b.added - a.added;

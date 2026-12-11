@@ -1,36 +1,74 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Art, Card, EmptyCard, Shelf } from '../components/ui.jsx';
-import { historyLists, playLive, resume } from '../lib/actions.js';
+import { Art, Card, ChannelCard, EmptyCard, Shelf } from '../components/ui.jsx';
+import { byRecent, historyLists, playLive, recentChannels, resume } from '../lib/actions.js';
 import { fmtLeft } from '../lib/store.js';
+import { isReleaseCat } from '../lib/xtream.js';
+import CategoryPicker from './CategoryPicker.jsx';
 
-/** Início: Top Shelf (destaque) + fileiras, na mesma ordem do Holos TV do Android. */
+/**
+ * Início, na ordem do Holos TV do Android (HomeScreen.java): destaque (Minha Lista + Lançamentos),
+ * Continuar Assistindo, Minhas Séries, Meus Filmes, adicionados recentemente, categorias fixadas (★),
+ * Adicionar categoria, Canais Favoritos e Canais Assistidos Recentemente.
+ */
 export default function Home({ ctx }) {
   const { cat, pdata } = ctx;
-  const recentMovies = useMemo(() => [...cat.movie].sort((a, b) => b.added - a.added).slice(0, 30), [cat]);
-  const recentSeries = useMemo(() => [...cat.series].sort((a, b) => b.added - a.added).slice(0, 30), [cat]);
-  const hero = recentMovies.slice(0, 10);
+  const [picker, setPicker] = useState(false);
+  const recentMovies = useMemo(() => [...cat.movie].sort(byRecent).slice(0, 20), [cat]);
+  const recentSeries = useMemo(() => [...cat.series].sort(byRecent).slice(0, 20), [cat]);
+  const mine = pdata.myList.map((k) => cat.byKey.get(k)).filter(Boolean);
+  const myMovies = mine.filter((x) => x.type === 'movie');
+  const mySeries = mine.filter((x) => x.type === 'series');
+
+  const hero = useMemo(() => {
+    const relCats = new Set(cat.cats.movie.filter((c) => isReleaseCat(c.name)).map((c) => c.id));
+    let rel = cat.movie.filter((m) => relCats.has(m.cat)).sort(byRecent).slice(0, 8);
+    if (!rel.length) rel = recentMovies;
+    const out = [];
+    const seen = new Set();
+    const push = (m) => !seen.has(m.type + m.id) && seen.add(m.type + m.id) && out.push(m);
+    myMovies.slice(0, 5).forEach(push);
+    mySeries.slice(0, 3).forEach(push);
+    for (const m of rel) if (out.length < 12) push(m);
+    return out;
+  }, [cat, pdata.myList]);
+
   const [i, setI] = useState(0);
   useEffect(() => {
+    if (i >= hero.length) setI(0);
     if (hero.length < 2) return;
     const t = setInterval(() => setI((x) => (x + 1) % hero.length), 8000);
     return () => clearInterval(t);
   }, [hero.length]);
 
-  const { cont, done } = historyLists(pdata);
-  const mine = pdata.myList.map((k) => cat.byKey.get(k)).filter(Boolean);
-  const myMovies = mine.filter((x) => x.type === 'movie');
-  const mySeries = mine.filter((x) => x.type === 'series');
+  const { cont } = historyLists(pdata);
   const favs = pdata.favs.map((id) => cat.byKey.get('live:' + id)).filter(Boolean);
-  const h = hero[i];
+  const recents = recentChannels(pdata, cat, 20);
+  const pins = pdata.pins
+    .map((p) => {
+      const list = cat[p.kind] || [];
+      const items = list.filter((x) => x.cat === p.id);
+      return { ...p, items: p.kind === 'live' ? items.slice(0, 20) : [...items].sort(byRecent).slice(0, 20) };
+    })
+    .filter((p) => p.items.length);
+  const h = hero[Math.min(i, hero.length - 1)];
+  const eyebrow = h && (ctx.inList(h) ? 'Da sua Minha Lista' : h.type === 'series' ? 'Série em destaque' : 'Adicionado recentemente');
+
+  const favMenu = (c) =>
+    confirm(`Deseja remover ${c.name} dos Favoritos?`) && ctx.toggleFav(c);
+  const recentMenu = (c) =>
+    ctx.ask(c.name, [
+      { label: 'Remover do Histórico', onClick: () => ctx.forget('live:' + c.id) },
+      { label: pdata.favs.includes(c.id) ? 'Remover dos Favoritos' : 'Favoritar', onClick: () => ctx.toggleFav(c) },
+    ]);
 
   return (
     <div className="page home">
       {h && (
         <section className="hero">
-          <Art src={h.img} name={h.name} className="hero-bg" showName={false} />
+          <Art src={h.backdrop || h.img} name={h.name} className="hero-bg" showName={false} />
           <div className="hero-shade" />
           <div className="hero-info">
-            <div className="eyebrow">Adicionado recentemente</div>
+            <div className="eyebrow">{eyebrow}</div>
             <h1 className="hero-title">{h.name}</h1>
             <div className="row-gap">
               <button className="pill primary big" onClick={() => ctx.open(h)}>
@@ -60,16 +98,8 @@ export default function Home({ ctx }) {
               badge={fmtLeft(x)}
               sub={x.epLabel}
               onClick={() => resume(ctx, x)}
-              onLongPress={() => confirm(`Remover "${x.name}" do Continuar Assistindo?`) && ctx.forget(x.key)}
+              onLongPress={() => confirm(`Deseja remover ${x.name} do Continuar Assistindo?`) && ctx.forget(x.key)}
             />
-          ))}
-        </Shelf>
-      )}
-
-      {favs.length > 0 && (
-        <Shelf title="Canais Favoritos">
-          {favs.map((c) => (
-            <Card key={c.id} item={c} shape="square" onClick={() => playLive(ctx, c)} />
           ))}
         </Shelf>
       )}
@@ -102,14 +132,39 @@ export default function Home({ ctx }) {
         ))}
       </Shelf>
 
-      {done.length > 0 && (
-        <Shelf title="Já Assistidos">
-          {done.map((x) => {
-            const it = cat.byKey.get(x.key) || x;
-            return <Card key={x.key} item={it} onClick={() => ctx.open(it)} />;
-          })}
+      {pins.map((p) => (
+        <Shelf key={p.kind + p.id} title={`★ ${p.name}`}>
+          {p.items.map((it) =>
+            p.kind === 'live' ? (
+              <ChannelCard key={it.id} ch={it} onClick={(c) => playLive(ctx, c)} onLongPress={recentMenu} />
+            ) : (
+              <Card key={it.id} item={it} onClick={ctx.open} />
+            ),
+          )}
+        </Shelf>
+      ))}
+
+      <Shelf title={pins.length ? 'Mais categorias' : 'Suas categorias'}>
+        <EmptyCard title="Adicionar categoria" hint="Fixe uma categoria no Início" onClick={() => setPicker(true)} />
+      </Shelf>
+
+      {favs.length > 0 && (
+        <Shelf title="Canais Favoritos">
+          {favs.map((c) => (
+            <ChannelCard key={c.id} ch={c} onClick={(x) => playLive(ctx, x)} onLongPress={favMenu} />
+          ))}
         </Shelf>
       )}
+
+      {recents.length > 0 && (
+        <Shelf title="Canais Assistidos Recentemente">
+          {recents.map((c) => (
+            <ChannelCard key={c.id} ch={c} onClick={(x) => playLive(ctx, x)} onLongPress={recentMenu} />
+          ))}
+        </Shelf>
+      )}
+
+      {picker && <CategoryPicker ctx={ctx} onClose={() => setPicker(false)} />}
     </div>
   );
 }

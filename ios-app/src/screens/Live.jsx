@@ -1,35 +1,45 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Art, Grid } from '../components/ui.jsx';
-import { playLive } from '../lib/actions.js';
+import { ChannelLogo, LupaField, matchWords } from '../components/ui.jsx';
+import { playLive, recentChannels } from '../lib/actions.js';
+import { kindOf, liveSources } from '../lib/player.js';
 
-// EPG curto (agora/depois) por canal, buscado só quando a linha aparece na tela.
+// EPG curto por canal, buscado só quando precisa.
 const epgCache = new Map();
 const EPG_TTL = 10 * 60 * 1000;
 
-function useEpg(api, id, visible) {
-  const [epg, setEpg] = useState(() => epgCache.get(id)?.list || null);
+function useEpg(api, id, enabled, limit = 2) {
+  const key = id + ':' + limit;
+  const [epg, setEpg] = useState(() => epgCache.get(key)?.list || null);
   useEffect(() => {
-    if (!visible) return;
-    const c = epgCache.get(id);
+    if (!enabled || !id) return;
+    const c = epgCache.get(key);
     if (c && Date.now() - c.at < EPG_TTL) return setEpg(c.list);
+    setEpg(null);
     let alive = true;
     api
-      .shortEpg(id, 2)
+      .shortEpg(id, limit)
       .then((list) => {
-        epgCache.set(id, { at: Date.now(), list });
+        epgCache.set(key, { at: Date.now(), list });
         if (alive) setEpg(list);
       })
-      .catch(() => epgCache.set(id, { at: Date.now(), list: [] }));
+      .catch(() => {
+        epgCache.set(key, { at: Date.now(), list: [] });
+        if (alive) setEpg([]);
+      });
     return () => {
       alive = false;
     };
-  }, [api, id, visible]);
+  }, [api, key, enabled]);
   return epg;
 }
 
 const hm = (s) => new Date(s * 1000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+const nowOf = (epg) => {
+  const t = Date.now() / 1000;
+  return epg && epg.find((p) => p.start <= t && p.end > t);
+};
 
-function Channel({ ctx, ch, fav }) {
+function ChannelRow({ ctx, ch, fav, selected, onSelect }) {
   const ref = useRef(null);
   const [vis, setVis] = useState(false);
   useEffect(() => {
@@ -37,94 +47,188 @@ function Channel({ ctx, ch, fav }) {
     io.observe(ref.current);
     return () => io.disconnect();
   }, []);
-  const epg = useEpg(ctx.api, ch.id, vis);
-  const now = Date.now() / 1000;
-  const cur = epg && epg.find((p) => p.start <= now && p.end > now);
-  const nxt = epg && epg.find((p) => p.start > now);
-  const prog = cur ? (now - cur.start) / (cur.end - cur.start) : 0;
+  const cur = nowOf(useEpg(ctx.api, ch.id, vis));
   return (
-    <div className="chan" ref={ref}>
-      <button className="chan-main" onClick={() => playLive(ctx, ch)}>
-        <Art src={ch.img} name={ch.name} className="chan-logo contain" showName={false} />
-        <div className="chan-text">
-          <div className="chan-name">
-            {ch.num > 0 && <span className="num">{ch.num}</span>}
-            {ch.name}
-          </div>
-          {cur ? (
-            <>
-              <div className="chan-now">
-                {cur.title} <span className="muted">· até {hm(cur.end)}</span>
-              </div>
-              <div className="track thin">
-                <div className="bar" style={{ width: `${prog * 100}%` }} />
-              </div>
-              {nxt && <div className="chan-next muted">Depois: {nxt.title}</div>}
-            </>
-          ) : (
-            <div className="chan-now muted">{epg ? 'Sem guia de programação' : ' '}</div>
-          )}
+    <button ref={ref} className={'chrow' + (selected ? ' on' : '')} onClick={() => onSelect(ch)}>
+      <span className="num">{ch.num > 0 ? ch.num : ''}</span>
+      <ChannelLogo ch={ch} />
+      <span className="chrow-text">
+        <span className="chrow-name">{ch.name}</span>
+        <span className="chrow-now">{cur ? cur.title : ' '}</span>
+      </span>
+      {fav && <span className="fav-star">★</span>}
+    </button>
+  );
+}
+
+/** Prévia ao vivo (HLS nativo do WebKit; hls.js no navegador do PC). Usa 1 das telas do plano. */
+function Preview({ ctx, ch, paused, onFull }) {
+  const v = useRef(null);
+  const [err, setErr] = useState(false);
+  useEffect(() => {
+    const el = v.current;
+    if (!el || !ch) return;
+    setErr(false);
+    let hls;
+    let alive = true;
+    const url = liveSources(ctx.api, ch.id, 'm3u8')[0];
+    const onErr = () => setErr(true);
+    el.addEventListener('error', onErr);
+    if (el.canPlayType('application/vnd.apple.mpegurl')) {
+      el.src = url;
+      el.play().catch(() => {});
+    } else if (kindOf(url) === 'hls') {
+      import('hls.js').then(({ default: Hls }) => {
+        if (!alive || !Hls.isSupported()) return setErr(true);
+        hls = new Hls({ maxBufferLength: 10 });
+        hls.on(Hls.Events.ERROR, (_e, d) => d.fatal && setErr(true));
+        hls.loadSource(url);
+        hls.attachMedia(el);
+        el.play().catch(() => {});
+      });
+    }
+    return () => {
+      alive = false;
+      el.removeEventListener('error', onErr);
+      if (hls) hls.destroy();
+      el.removeAttribute('src');
+      el.load();
+    };
+  }, [ch && ch.id]);
+
+  const epg = useEpg(ctx.api, ch && ch.id, !!ch, 5);
+  if (!ch) return <div className="preview glass empty-prev">{paused ? 'Tocando em tela cheia' : 'Escolha um canal'}</div>;
+  const t = Date.now() / 1000;
+  const cur = nowOf(epg);
+  const next = (epg || []).filter((p) => p.start >= t).slice(0, 3);
+  const fav = ctx.pdata.favs.includes(ch.id);
+  return (
+    <div className="preview glass">
+      <div className="prev-video" onClick={onFull}>
+        <video ref={v} playsInline autoPlay muted={false} />
+        {err && <div className="prev-msg">Prévia indisponível. Toque para abrir em tela cheia.</div>}
+        <div className="prev-full">⤢ Tela cheia</div>
+      </div>
+      <div className="prev-info">
+        <div className="prev-head">
+          {ch.num > 0 && <span className="num">{ch.num}</span>}
+          <h2>{ch.name}</h2>
+          <button className={'pill' + (fav ? ' on' : '')} onClick={() => ctx.toggleFav(ch)}>
+            {fav ? '★ Favorito' : '☆ Favoritar canal'}
+          </button>
         </div>
-      </button>
-      <button className={'star' + (fav ? ' on' : '')} onClick={() => ctx.toggleFav(ch)} aria-label="Favoritar">
-        {fav ? '★' : '☆'}
-      </button>
+        {cur ? (
+          <>
+            <div className="prev-now">
+              <span className="live-badge">AO VIVO</span>
+              <span className="muted">
+                {hm(cur.start)} – {hm(cur.end)}
+              </span>
+              <span className="prev-title">{cur.title}</span>
+            </div>
+            <div className="track">
+              <div className="bar" style={{ width: `${((t - cur.start) / (cur.end - cur.start)) * 100}%` }} />
+            </div>
+          </>
+        ) : (
+          <div className="muted">{epg ? 'Sem guia de programação para este canal.' : 'Carregando guia…'}</div>
+        )}
+        {next.length > 0 && (
+          <div className="prev-next">
+            <div className="eyebrow">A seguir</div>
+            {next.map((p) => (
+              <div key={p.start} className="prev-next-row">
+                <span className="muted">{hm(p.start)}</span> {p.title}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
 
+const ALL = '__all';
+const FAV = '__fav';
+const RECENT = '__recent';
+
+/** TV ao Vivo do Android: categorias e canais estreitos à esquerda, prévia grande à direita. */
 export default function Live({ ctx }) {
   const { cat, pdata } = ctx;
-  const [sel, setSel] = useState(pdata.favs.length ? '__fav' : '__all');
+  const [sel, setSel] = useState(ALL);
+  const [cq, setCq] = useState('');
   const [q, setQ] = useState('');
+  const [chosen, setChosen] = useState(null);
+  const [off, setOff] = useState(false); // prévia desligada enquanto o player em tela cheia está aberto
   const favSet = useMemo(() => new Set(pdata.favs), [pdata.favs]);
   const counts = useMemo(() => {
     const m = new Map();
     for (const it of cat.live) m.set(it.cat, (m.get(it.cat) || 0) + 1);
     return m;
   }, [cat]);
-  const items = useMemo(() => {
-    let l;
-    if (sel === '__fav') l = pdata.favs.map((id) => cat.byKey.get('live:' + id)).filter(Boolean);
-    else if (sel === '__all') l = cat.live;
-    else l = cat.live.filter((x) => x.cat === sel);
-    return l;
-  }, [cat, sel, pdata.favs]);
-  const shown = cat.cats.live.filter((c) => counts.get(c.id) && (!q || c.name.toLowerCase().includes(q.toLowerCase())));
+  const base = useMemo(() => {
+    if (sel === FAV) return pdata.favs.map((id) => cat.byKey.get('live:' + id)).filter(Boolean);
+    if (sel === RECENT) return recentChannels(pdata, cat, 50);
+    if (sel === ALL) return cat.live;
+    return cat.live.filter((x) => x.cat === sel);
+  }, [cat, sel, pdata.favs, pdata.history]);
+  const items = useMemo(() => (q.trim() ? base.filter((x) => matchWords(x.name, q)) : base), [base, q]);
+  const cats = cat.cats.live.filter((c) => counts.get(c.id) && matchWords(c.name, cq));
+  const ch = chosen || items[0] || null;
+
+  const select = (c) => {
+    if (ch && ch.id === c.id) return full(c);
+    setChosen(c);
+  };
+  const full = async (c) => {
+    setChosen(c);
+    setOff(true);
+    try {
+      await playLive(ctx, c);
+    } finally {
+      setOff(false);
+    }
+  };
+
+  const fixed = [
+    [ALL, 'Todos os canais'],
+    [FAV, 'Favoritos'],
+    [RECENT, 'Vistos recentemente'],
+  ];
 
   return (
-    <div className="page split">
-      <aside className="cats glass">
-        <input className="field" placeholder="Buscar categoria" value={q} onChange={(e) => setQ(e.target.value)} />
+    <div className="page live3">
+      <aside className="col glass">
+        <LupaField value={cq} onChange={setCq} placeholder="Buscar categoria" />
         <div className="cat-list">
-          {!q && (
-            <>
-              <button className={'cat' + (sel === '__fav' ? ' on' : '')} onClick={() => setSel('__fav')}>
-                ★ Favoritos <span>{pdata.favs.length}</span>
+          {!cq &&
+            fixed.map(([id, label]) => (
+              <button key={id} className={'cat live-cat' + (sel === id ? ' open' : '')} onClick={() => (setSel(id), setQ(''), setChosen(null))}>
+                {label}
               </button>
-              <button className={'cat' + (sel === '__all' ? ' on' : '')} onClick={() => setSel('__all')}>
-                Todos os canais <span>{cat.live.length}</span>
-              </button>
-            </>
-          )}
-          {shown.map((c) => (
-            <button key={c.id} className={'cat' + (sel === c.id ? ' on' : '')} onClick={() => setSel(c.id)}>
+            ))}
+          {cats.map((c) => (
+            <button key={c.id} className={'cat live-cat' + (sel === c.id ? ' open' : '')} onClick={() => (setSel(c.id), setQ(''), setChosen(null))}>
               {c.name} <span>{counts.get(c.id)}</span>
             </button>
           ))}
         </div>
       </aside>
-      <section className="split-main">
-        <Grid
-          items={items}
-          page={40}
-          className="chan-list"
-          render={(ch) => <Channel key={ch.id} ctx={ctx} ch={ch} fav={favSet.has(ch.id)} />}
-        />
-        {!items.length && (
-          <div className="center-msg">{sel === '__fav' ? 'Toque na ☆ de um canal para favoritar.' : 'Nenhum canal aqui.'}</div>
-        )}
+      <section className="col glass">
+        <LupaField value={q} onChange={setQ} placeholder="Buscar canal" />
+        <div className="chan-scroll">
+          {items.slice(0, 400).map((c) => (
+            <ChannelRow key={c.id} ctx={ctx} ch={c} fav={favSet.has(c.id)} selected={ch && ch.id === c.id} onSelect={select} />
+          ))}
+          {!items.length && (
+            <div className="center-msg small">
+              {sel === FAV ? 'Toque em Favoritar canal na prévia.' : sel === RECENT ? 'Os canais que você abrir aparecem aqui.' : 'Nenhum canal aqui.'}
+            </div>
+          )}
+          {items.length > 400 && <div className="muted small center">Use a busca para achar os outros {items.length - 400} canais.</div>}
+        </div>
       </section>
+      <Preview ctx={ctx} ch={off ? null : ch} paused={off} onFull={() => ch && full(ch)} />
     </div>
   );
 }

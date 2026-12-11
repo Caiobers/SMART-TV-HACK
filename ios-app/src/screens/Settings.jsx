@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Pill } from '../components/ui.jsx';
 import { capabilities, isNativeIOS } from '../lib/player.js';
+import { COLORS, fmtAgo, isFinished } from '../lib/store.js';
+import { playLive, resume } from '../lib/actions.js';
 
 function Row({ label, hint, children }) {
   return (
@@ -14,97 +16,328 @@ function Row({ label, hint, children }) {
   );
 }
 
-export default function Settings({ ctx }) {
-  const { account, prefs, setPrefs, cat } = ctx;
+function Panel({ eyebrow, title, children }) {
+  return (
+    <section className="set-group glass">
+      <div className="eyebrow">{eyebrow}</div>
+      <h2 className="panel-title">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+/** Pede um PIN de 4 dígitos (o PinScreen do Android). */
+function askPin(msg) {
+  const p = prompt(msg);
+  if (p == null) return null;
+  return p.replace(/\D/g, '').slice(0, 4);
+}
+
+function People({ ctx }) {
+  const { people, setPeople } = ctx;
+  const menu = (p) =>
+    ctx.ask(p.name, [
+      {
+        label: 'Renomear',
+        onClick: () => {
+          const n = prompt('Novo nome', p.name);
+          if (n && n.trim()) setPeople(people.map((x) => (x.id === p.id ? { ...x, name: n.trim() } : x)));
+        },
+      },
+      {
+        label: 'Editar cor',
+        onClick: () => {
+          const i = COLORS.indexOf(p.color);
+          setPeople(people.map((x) => (x.id === p.id ? { ...x, color: COLORS[(i + 1) % COLORS.length] } : x)));
+        },
+      },
+      ...(people.length > 1
+        ? [
+            {
+              label: 'Excluir',
+              danger: true,
+              onClick: () => {
+                if (!confirm(`Excluir ${p.name}?`)) return;
+                if (!confirm(`Tem certeza? A Minha Lista e o histórico de ${p.name} serão apagados.`)) return;
+                localStorage.removeItem('holos.p.' + p.id);
+                setPeople(people.filter((x) => x.id !== p.id));
+                if (p.id === ctx.person.id) ctx.switchPerson();
+              },
+            },
+          ]
+        : []),
+    ]);
+  return (
+    <Panel eyebrow="Quem está assistindo" title="Pessoas">
+      <p className="muted small">Toque numa pessoa para renomear, mudar a cor ou excluir.</p>
+      <div className="people-row">
+        {people.map((p) => (
+          <button key={p.id} className="person-chip" onClick={() => menu(p)}>
+            <span className="avatar xs" style={{ background: p.color }}>
+              {p.name.slice(0, 1)}
+            </span>
+            {p.name}
+            {p.id === ctx.person.id && <span className="muted small"> · agora</span>}
+          </button>
+        ))}
+      </div>
+      <Row label="Trocar pessoa" hint={`Assistindo como ${ctx.person.name}`}>
+        <Pill onClick={ctx.switchPerson}>Quem está assistindo?</Pill>
+      </Row>
+    </Panel>
+  );
+}
+
+function Account({ ctx }) {
+  const { account, cat } = ctx;
+  const exp = account.exp ? new Date(account.exp * 1000).toLocaleDateString('pt-BR') : '—';
+  return (
+    <Panel eyebrow="Sua lista" title="Conta conectada">
+      <Row label="Servidor" hint={account.server}>
+        <span className="muted">Usuário {account.user}</span>
+      </Row>
+      <Row label="Validade" hint={account.maxConn ? `${account.maxConn} telas simultâneas` : ''}>
+        <span className="muted">{exp}</span>
+      </Row>
+      <Row
+        label="Atualizar lista"
+        hint={cat ? `${cat.live.length} canais · ${cat.movie.length} filmes · ${cat.series.length} séries · ${fmtAgo(cat.at)}` : ''}
+      >
+        <Pill onClick={() => ctx.refresh(true)}>{ctx.loading ? ctx.loading + '…' : 'Atualizar agora'}</Pill>
+      </Row>
+      <Row label="Trocar de lista" hint="Sai desta conta e pede servidor, usuário e senha de novo.">
+        <Pill onClick={() => confirm('Sair desta lista?') && ctx.logout()}>Trocar lista</Pill>
+      </Row>
+    </Panel>
+  );
+}
+
+function Playback({ ctx }) {
+  const { prefs, setPrefs } = ctx;
   const [caps, setCaps] = useState(null);
   useEffect(() => {
     capabilities().then(setCaps);
   }, []);
   const set = (k, v) => setPrefs({ ...prefs, [k]: v });
-  const exp = account.exp ? new Date(account.exp * 1000).toLocaleDateString('pt-BR') : '—';
+  return (
+    <Panel eyebrow="Reprodução" title="Canais ao vivo">
+      <Row label="Formato dos canais ao vivo" hint="HLS (.m3u8) toca nativo no iPad. MPEG-TS (.ts) só pelo player web com MediaSource.">
+        <Pill on={prefs.liveFormat === 'm3u8'} onClick={() => set('liveFormat', 'm3u8')}>
+          HLS .m3u8
+        </Pill>
+        <Pill on={prefs.liveFormat === 'ts'} onClick={() => set('liveFormat', 'ts')}>
+          MPEG-TS .ts
+        </Pill>
+      </Row>
+      <Row label="Player" hint="Nativo (AVPlayer) é o mais estável, com PiP e AirPlay; áudio e legendas ficam no botão de balão dele.">
+        <Pill on={prefs.engine === 'native'} onClick={() => set('engine', 'native')}>
+          Nativo
+        </Pill>
+        <Pill on={prefs.engine === 'web'} onClick={() => set('engine', 'web')}>
+          Web
+        </Pill>
+      </Row>
+      {caps && (
+        <Row label="Este aparelho">
+          <span className="muted small">
+            {isNativeIOS() ? 'App iOS' : 'Navegador'} · HLS nativo {caps.nativeHls ? 'sim' : 'não'} · MediaSource {caps.mse ? 'sim' : 'não'} ·
+            ManagedMediaSource {caps.mms ? 'sim' : 'não'}
+          </span>
+        </Row>
+      )}
+    </Panel>
+  );
+}
 
+function Parental({ ctx }) {
+  const { prefs, setPrefs } = ctx;
+  const on = !!prefs.pin;
+  const newPin = () => {
+    const a = askPin('Crie um PIN de 4 dígitos. Ele será pedido para ver conteúdo adulto.');
+    if (!a) return;
+    if (a.length !== 4) return ctx.say('O PIN precisa ter 4 dígitos.');
+    const b = askPin('Repita o PIN');
+    if (b !== a) return ctx.say('Os PINs não batem.');
+    setPrefs({ ...prefs, pin: a });
+    ctx.setUnlocked(false);
+    ctx.say('Controle parental ligado.');
+  };
+  const check = (msg) => {
+    const p = askPin(msg);
+    if (p == null) return false;
+    if (p !== prefs.pin) {
+      ctx.say('PIN incorreto.');
+      return false;
+    }
+    return true;
+  };
+  return (
+    <Panel eyebrow="Controle parental" title="Conteúdo adulto">
+      <p className="muted">
+        {!on
+          ? 'Desligado. Ao criar um PIN, categorias adultas (+18, XXX, Adultos…) somem de todas as abas e do Início.'
+          : ctx.locked
+            ? 'Ligado: o conteúdo adulto está escondido.'
+            : 'Desbloqueado até você fechar o app.'}
+      </p>
+      <div className="row-gap wrap">
+        {!on && <Pill onClick={newPin}>Criar PIN e ativar</Pill>}
+        {on && (
+          <>
+            <Pill
+              onClick={() => {
+                if (!ctx.locked) return ctx.setUnlocked(false), ctx.say('Conteúdo adulto escondido.');
+                if (check('Digite o PIN')) ctx.setUnlocked(true), ctx.say('Desbloqueado até fechar o app.');
+              }}
+            >
+              {ctx.locked ? 'Desbloquear (até fechar o app)' : 'Bloquear agora'}
+            </Pill>
+            <Pill onClick={() => check('PIN atual') && newPin()}>Trocar PIN</Pill>
+            <Pill
+              onClick={() => {
+                if (!check('Digite o PIN para desativar')) return;
+                setPrefs({ ...prefs, pin: '' });
+                ctx.say('Controle parental desativado.');
+              }}
+            >
+              Desativar
+            </Pill>
+          </>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+const TYPE_LABEL = { movie: 'Filme', series: 'Série', live: 'Canal' };
+
+function History({ ctx }) {
+  const { pdata, cat } = ctx;
+  const [f, setF] = useState('all');
+  const list = Object.entries(pdata.history)
+    .filter(([k]) => !k.startsWith('ep:'))
+    .map(([, v]) => v)
+    .filter((h) => f === 'all' || h.type === f)
+    .sort((a, b) => b.at - a.at);
+  const open = (h) => {
+    if (h.type === 'live') {
+      const ch = cat.byKey.get(h.key);
+      if (ch) playLive(ctx, ch);
+    } else if (!isFinished(h)) resume(ctx, h);
+    else ctx.open(cat.byKey.get(h.key) || h);
+  };
+  const clear = (type, label) => {
+    if (!confirm(`Apagar ${label} do histórico de ${ctx.person.name}?`)) return;
+    ctx.update((d) => {
+      for (const k of Object.keys(d.history)) {
+        const t = k.startsWith('ep:') ? 'series' : k.split(':')[0];
+        if (type === 'all' || t === type) delete d.history[k];
+      }
+      return d;
+    });
+  };
+  return (
+    <>
+      <Panel eyebrow="Histórico" title="O que você assistiu">
+        <p className="muted small">Histórico de quem está assistindo agora. Toque para abrir de novo; segure para tirar da lista.</p>
+        <div className="row-gap wrap">
+          {[
+            ['all', 'Tudo'],
+            ['movie', 'Filmes'],
+            ['series', 'Séries'],
+            ['live', 'Canais'],
+          ].map(([k, l]) => (
+            <Pill key={k} on={f === k} onClick={() => setF(k)}>
+              {f === k ? '✓ ' : ''}
+              {l}
+            </Pill>
+          ))}
+        </div>
+        <div className="hist">
+          {list.map((h) => (
+            <HistRow key={h.key} h={h} onOpen={() => open(h)} onRemove={() => confirm(`Tirar ${h.name} do histórico?`) && ctx.forget(h.key)} />
+          ))}
+          {!list.length && <div className="muted center">Nada por aqui ainda.</div>}
+        </div>
+      </Panel>
+      <Panel eyebrow="Histórico" title="Limpar histórico">
+        <div className="row-gap wrap">
+          <Pill onClick={() => clear('all', 'tudo')}>Limpar tudo</Pill>
+          <Pill onClick={() => clear('movie', 'os filmes')}>Filmes</Pill>
+          <Pill onClick={() => clear('series', 'as séries')}>Séries</Pill>
+          <Pill onClick={() => clear('live', 'os canais')}>Canais</Pill>
+        </div>
+      </Panel>
+    </>
+  );
+}
+
+function HistRow({ h, onOpen, onRemove }) {
+  const t = React.useRef(0);
+  const long = React.useRef(false);
+  const pct = h.dur ? Math.round((h.pos / h.dur) * 100) : 0;
+  const sub = [h.epLabel && h.epLabel.replace('E', ' · E'), pct ? `${pct}% assistido` : '', h.type === 'live' && h.num ? `Canal ${h.num}` : '']
+    .filter(Boolean)
+    .join('  ·  ');
+  return (
+    <button
+      className="hist-row"
+      onClick={() => !long.current && onOpen()}
+      onTouchStart={() => {
+        long.current = false;
+        t.current = setTimeout(() => ((long.current = true), onRemove()), 550);
+      }}
+      onTouchEnd={() => clearTimeout(t.current)}
+      onTouchMove={() => clearTimeout(t.current)}
+      onContextMenu={(e) => (e.preventDefault(), onRemove())}
+    >
+      <span className="type-tag">{TYPE_LABEL[h.type] || ''}</span>
+      <span className="hist-text">
+        <span className="hist-name">{h.name}</span>
+        {sub && <span className="muted small">{sub}</span>}
+      </span>
+      <span className="muted small">{fmtAgo(h.at)}</span>
+    </button>
+  );
+}
+
+const CARDS = [
+  ['people', 'Pessoas', (ctx) => `${ctx.people.map((p) => p.name).join(' e ')}, quem pergunta ao abrir`],
+  ['account', 'Sua lista', () => 'Conta, atualizar e trocar de lista'],
+  ['playback', 'Reprodução', () => 'Formato dos canais ao vivo e player'],
+  ['parental', 'Controle parental', () => 'PIN para conteúdo adulto'],
+  ['history', 'Histórico', () => 'O que foi assistido'],
+];
+
+/** Ajustes em galeria de cards, como no Android; cada card abre o assunto. */
+export default function Settings({ ctx }) {
+  const [open, setOpen] = useState('');
+  if (!ctx.person) return null;
+  if (open) {
+    return (
+      <div className="page settings">
+        <button className="pill back" onClick={() => setOpen('')}>
+          ‹ Ajustes
+        </button>
+        {open === 'people' && <People ctx={ctx} />}
+        {open === 'account' && <Account ctx={ctx} />}
+        {open === 'playback' && <Playback ctx={ctx} />}
+        {open === 'parental' && <Parental ctx={ctx} />}
+        {open === 'history' && <History ctx={ctx} />}
+      </div>
+    );
+  }
   return (
     <div className="page settings">
-      <h1>Ajustes</h1>
-
-      <section className="set-group glass">
-        <h3>Conta</h3>
-        <Row label="Servidor" hint={account.server}>
-          <span className="muted">Usuário {account.user}</span>
-        </Row>
-        <Row label="Validade" hint={account.maxConn ? `${account.maxConn} telas simultâneas` : ''}>
-          <span className="muted">{exp}</span>
-        </Row>
-        <Row
-          label="Lista"
-          hint={cat ? `${cat.live.length} canais · ${cat.movie.length} filmes · ${cat.series.length} séries · atualizada ${new Date(cat.at).toLocaleString('pt-BR')}` : ''}
-        >
-          <Pill onClick={() => ctx.refresh(true)}>{ctx.loading ? ctx.loading + '…' : 'Atualizar agora'}</Pill>
-        </Row>
-        <Row label="Sair da conta" hint="Apaga o servidor e a senha deste aparelho.">
-          <Pill onClick={() => confirm('Sair desta lista?') && ctx.logout()}>Sair</Pill>
-        </Row>
-      </section>
-
-      <section className="set-group glass">
-        <h3>Reprodução</h3>
-        <Row
-          label="Player"
-          hint="Nativo (AVPlayer) é o mais estável no iPhone, com PiP e AirPlay. Web usa hls.js / mpegts.js."
-        >
-          <Pill on={prefs.engine === 'native'} onClick={() => set('engine', 'native')}>
-            Nativo
-          </Pill>
-          <Pill on={prefs.engine === 'web'} onClick={() => set('engine', 'web')}>
-            Web
-          </Pill>
-        </Row>
-        <Row label="Formato da TV ao vivo" hint="HLS (.m3u8) toca nativo no iOS. MPEG-TS (.ts) só pelo player web com MediaSource.">
-          <Pill on={prefs.liveFormat === 'm3u8'} onClick={() => set('liveFormat', 'm3u8')}>
-            HLS .m3u8
-          </Pill>
-          <Pill on={prefs.liveFormat === 'ts'} onClick={() => set('liveFormat', 'ts')}>
-            MPEG-TS .ts
-          </Pill>
-        </Row>
-        {caps && (
-          <Row label="Este aparelho" hint="O que o WebView deste aparelho oferece.">
-            <span className="muted small">
-              {isNativeIOS() ? 'App iOS' : 'Navegador'} · HLS nativo {caps.nativeHls ? 'sim' : 'não'} · MediaSource{' '}
-              {caps.mse ? 'sim' : 'não'} · ManagedMediaSource {caps.mms ? 'sim' : 'não'}
-            </span>
-          </Row>
-        )}
-      </section>
-
-      <section className="set-group glass">
-        <h3>Pessoas e conteúdo</h3>
-        <Row label="Trocar pessoa" hint={`Assistindo como ${ctx.person.name}`}>
-          <Pill onClick={ctx.switchPerson}>Quem está assistindo?</Pill>
-        </Row>
-        <Row label="Esconder categorias adultas" hint="Some com categorias +18 de todas as abas.">
-          <Pill on={prefs.hideAdult} onClick={() => set('hideAdult', true)}>
-            Esconder
-          </Pill>
-          <Pill on={!prefs.hideAdult} onClick={() => set('hideAdult', false)}>
-            Mostrar
-          </Pill>
-        </Row>
-        <Row label="Limpar histórico" hint={`Continuar Assistindo e Já Assistidos de ${ctx.person.name}`}>
-          <Pill
-            onClick={() =>
-              confirm('Apagar o histórico desta pessoa?') &&
-              ctx.update((d) => {
-                d.history = {};
-                return d;
-              })
-            }
-          >
-            Limpar
-          </Pill>
-        </Row>
-      </section>
-      <p className="muted small center">Holos TV para iPhone e iPad · versão 0.1</p>
+      <div className="set-gallery">
+        {CARDS.map(([id, title, sub]) => (
+          <button key={id} className="set-card glass" onClick={() => setOpen(id)}>
+            <div className="set-card-title">{title}</div>
+            <div className="muted">{sub(ctx)}</div>
+          </button>
+        ))}
+      </div>
+      <p className="muted small center">Holos TV para iPhone e iPad · Idioma e legendas ficam no menu do próprio player.</p>
     </div>
   );
 }

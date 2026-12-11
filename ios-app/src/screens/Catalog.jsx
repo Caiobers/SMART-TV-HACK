@@ -1,13 +1,21 @@
-import React, { useMemo, useState } from 'react';
-import { Card, Grid } from '../components/ui.jsx';
+import React, { useDeferredValue, useMemo, useState } from 'react';
+import { Card, Grid, LupaField, SearchField, matchWords } from '../components/ui.jsx';
+import { byRecent } from '../lib/actions.js';
 
-/** Filmes / Séries: categorias à esquerda (com busca de categoria) e grade de pôsteres. */
+const ALL = '__all';
+const MINE = '__mine';
+
+/**
+ * Filmes / Séries como no Android: coluna de categorias (com a lupa discreta) à esquerda e, à direita,
+ * a busca fixa "Buscar em <categoria>" sobre a grade de pôsteres com nota e nome.
+ */
 export default function Catalog({ ctx, kind }) {
-  const { cat } = ctx;
+  const { cat, pdata, person } = ctx;
   const all = cat[kind];
-  const cats = cat.cats[kind];
-  const [sel, setSel] = useState('__recent');
-  const [q, setQ] = useState('');
+  const [sel, setSel] = useState(ALL);
+  const [cq, setCq] = useState('');
+  const [tq, setTq] = useState('');
+  const dtq = useDeferredValue(tq);
 
   const counts = useMemo(() => {
     const m = new Map();
@@ -15,39 +23,77 @@ export default function Catalog({ ctx, kind }) {
     return m;
   }, [all]);
 
-  const items = useMemo(() => {
-    if (sel === '__recent') return [...all].sort((a, b) => b.added - a.added).slice(0, 300);
-    if (sel === '__all') return [...all].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  const base = useMemo(() => {
+    if (sel === ALL) return [...all].sort(byRecent);
+    if (sel === MINE) return pdata.myList.map((k) => cat.byKey.get(k)).filter((x) => x && x.type === kind);
     return all.filter((x) => x.cat === sel);
-  }, [all, sel]);
+  }, [all, sel, pdata.myList]);
+  const items = useMemo(() => (dtq.trim() ? base.filter((x) => matchWords(x.name, dtq)) : base), [base, dtq]);
 
-  const shown = cats.filter((c) => counts.get(c.id) && (!q || c.name.toLowerCase().includes(q.toLowerCase())));
+  const cats = cat.cats[kind].filter((c) => counts.get(c.id) && matchWords(c.name, cq));
+  const allLabel = kind === 'movie' ? 'Todos os filmes' : 'Todas as séries';
+  const selName = sel === ALL ? allLabel : sel === MINE ? 'Minha Lista' : (cat.cats[kind].find((c) => c.id === sel) || {}).name || '';
+
+  const pick = (id) => {
+    setSel(id);
+    setTq('');
+  };
+  const pinMenu = (c) =>
+    ctx.ask(c.name, [
+      { label: ctx.isPinned({ kind, id: c.id }) ? 'Tirar do Início' : 'Fixar no Início', onClick: () => ctx.togglePin({ kind, id: c.id, name: c.name }) },
+    ]);
 
   return (
     <div className="page split">
       <aside className="cats glass">
-        <input className="field" placeholder="Buscar categoria" value={q} onChange={(e) => setQ(e.target.value)} />
+        <LupaField value={cq} onChange={setCq} placeholder="Buscar categoria" />
         <div className="cat-list">
-          {!q && (
+          {!cq && (
             <>
-              <button className={'cat' + (sel === '__recent' ? ' on' : '')} onClick={() => setSel('__recent')}>
-                Adicionados recentemente
+              <button className={'cat' + (sel === ALL ? ' on' : '')} onClick={() => pick(ALL)}>
+                {allLabel}
               </button>
-              <button className={'cat' + (sel === '__all' ? ' on' : '')} onClick={() => setSel('__all')}>
-                Todos (A–Z) <span>{all.length}</span>
+              <button className={'cat' + (sel === MINE ? ' on' : '')} onClick={() => pick(MINE)}>
+                Minha Lista · {person.name}
               </button>
             </>
           )}
-          {shown.map((c) => (
-            <button key={c.id} className={'cat' + (sel === c.id ? ' on' : '')} onClick={() => setSel(c.id)}>
-              {c.name} <span>{counts.get(c.id)}</span>
+          {cats.map((c) => (
+            <button
+              key={c.id}
+              className={'cat' + (sel === c.id ? ' on' : '')}
+              onClick={() => pick(c.id)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                pinMenu(c);
+              }}
+            >
+              {ctx.isPinned({ kind, id: c.id }) ? '★ ' : ''}
+              {c.name}
             </button>
           ))}
         </div>
       </aside>
       <section className="split-main">
-        <Grid items={items} render={(it) => <Card key={it.id} item={it} onClick={ctx.open} />} />
-        {!items.length && <div className="center-msg">Nada nesta categoria.</div>}
+        <div className="sticky-search">
+          <SearchField value={tq} onChange={setTq} placeholder={`Buscar em ${selName}`} />
+          {sel !== ALL && sel !== MINE && (
+            <button className="pill pin-btn" onClick={() => pinMenu({ id: sel, name: selName })}>
+              {ctx.isPinned({ kind, id: sel }) ? '★' : '☆'}
+            </button>
+          )}
+        </div>
+        <Grid
+          items={items}
+          render={(it) => (
+            <Card key={it.id} item={it} caption badge={it.rating > 0 ? `★ ${Number(it.rating).toFixed(1)}` : null} onClick={ctx.open} />
+          )}
+        />
+        {!items.length && (
+          <div className="center-msg">
+            {tq ? 'Nada encontrado nesta categoria.' : sel === MINE ? 'Use + Minha Lista na página do título.' : 'Nada nesta categoria.'}
+          </div>
+        )}
       </section>
     </div>
   );

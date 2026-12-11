@@ -16,7 +16,7 @@ export const getAccount = () => read('account', null);
 export const setAccount = (a) => (a ? write('account', a) : localStorage.removeItem(K + 'account'));
 export const accountKey = (a) => (a ? `${a.server}|${a.user}` : '');
 
-export const COLORS = ['#F5C542', '#FF6B8B', '#5AC8FA', '#34C759', '#AF52DE', '#FF9F0A'];
+export const COLORS = ['#F5C542', '#FF6B8B', '#5AC8FA', '#34C759', '#AF52DE', '#FF9F0A', '#FF453A', '#64D2FF'];
 export const getPeople = () =>
   read('people', [
     { id: 'caio', name: 'Caio', color: COLORS[0] },
@@ -24,11 +24,12 @@ export const getPeople = () =>
   ]);
 export const setPeople = (p) => write('people', p);
 
-export const getPrefs = () =>
-  read('prefs', { engine: 'native', liveFormat: 'm3u8', hideAdult: true, lastPerson: '' });
+const PREF_DEFAULTS = { engine: 'native', liveFormat: 'm3u8', pin: '', lastPerson: '' };
+export const getPrefs = () => ({ ...PREF_DEFAULTS, ...read('prefs', {}) });
 export const setPrefs = (p) => write('prefs', p);
 
-const blank = () => ({ myList: [], history: {}, ratings: {}, favs: [] });
+// pins: categorias fixadas no Início [{kind:'movie'|'series'|'live', id, name}]
+const blank = () => ({ myList: [], history: {}, ratings: {}, favs: [], pins: [] });
 export const getPersonData = (id) => ({ ...blank(), ...read('p.' + id, {}) });
 export const setPersonData = (id, d) => write('p.' + id, d);
 
@@ -44,4 +45,14 @@ export function fmtLeft(h) {
   if (!h || !h.dur) return '';
   const m = Math.max(1, Math.round((h.dur - h.pos) / 60));
   return m >= 60 ? `faltam ${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}min` : `faltam ${m} min`;
+}
+
+export function fmtAgo(t) {
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 2) return 'agora';
+  if (m < 60) return `há ${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `há ${h} h`;
+  const d = Math.round(h / 24);
+  return d === 1 ? 'ontem' : `há ${d} dias`;
 }
