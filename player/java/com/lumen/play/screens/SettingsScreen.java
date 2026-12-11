@@ -21,8 +21,8 @@ import com.lumen.play.design.Theme;
 import com.lumen.play.util.Bg;
 
 /**
- * Ajustes: cadastrar a lista (Xtream Codes ou M3U), ver a conta, atualizar o catálogo
- * e escolher o formato do ao vivo. Painéis de vidro empilhados numa coluna central.
+ * Ajustes em galeria (como no Notion): uma grade de cards, um por assunto (Pessoas, Sua lista, Reprodução…).
+ * OK num card abre só aquele assunto; Voltar retorna à galeria.
  */
 public final class SettingsScreen implements Screen {
     private final Context c;
@@ -44,6 +44,7 @@ public final class SettingsScreen implements Screen {
         root.setClipChildren(false);
         root.setClipToPadding(false);
         root.setPadding(0, Theme.dp(104), 0, Theme.dp(80));
+        root.setOnScrollChangeListener((v, x, y, ox, oy) -> host.setNavHidden(y > Theme.dp(24)));
         FrameLayout holder = new FrameLayout(c);
         holder.setClipChildren(false);
         root.addView(holder, new FrameLayout.LayoutParams(-1, -2));
@@ -51,23 +52,121 @@ public final class SettingsScreen implements Screen {
         col.setOrientation(LinearLayout.VERTICAL);
         col.setClipChildren(false);
         col.setClipToPadding(false);
-        holder.addView(col, new FrameLayout.LayoutParams(Theme.dp(620), -2, Gravity.CENTER_HORIZONTAL));
+        holder.addView(col, new FrameLayout.LayoutParams(Theme.dp(760), -2, Gravity.CENTER_HORIZONTAL));
 
-        buildUsers();
-        buildAccount();
-        buildProfiles();
-        buildForm();
-        buildPlayback();
-        buildLanguage();
-        buildSubtitles();
-        buildParental();
-        buildHistory();
-        buildNotebook();
         status = Theme.text(c, "", Theme.T_BODY, Theme.TEXT2, Theme.MED);
         status.setSingleLine(false);
         status.setGravity(Gravity.CENTER_HORIZONTAL);
-        col.addView(status, 1, lp(-1, 14));
+        col.addView(status, lp(-1, 0));
+        gallery = new LinearLayout(c);
+        gallery.setOrientation(LinearLayout.VERTICAL);
+        gallery.setClipChildren(false);
+        gallery.setClipToPadding(false);
+        col.addView(gallery, lp(-1, 6));
+
+        section("pessoas", "Pessoas", "Caio e Luana, quem pergunta ao abrir");
+        buildUsers();
+        section("lista", "Sua lista", "Conta, atualizar e trocar de lista");
+        buildAccount();
+        buildProfiles();
+        buildForm();
+        section("reproducao", "Reprodução", "Formato dos canais ao vivo");
+        buildPlayback();
+        section("idioma", "Idioma", "Áudio e legendas preferidos");
+        buildLanguage();
+        section("legendas", "Legendas", "Cor, tamanho, fonte e fundo");
+        buildSubtitles();
+        section("parental", "Controle parental", "PIN para conteúdo adulto");
+        buildParental();
+        section("historico", "Histórico", "Limpar o que foi assistido");
+        buildHistory();
+        section("notebook", "Pelo notebook", "Configurar sem digitar no controle");
+        buildNotebook();
+        // Completa a última linha da galeria para os cards manterem a mesma largura.
+        LinearLayout last = (LinearLayout) gallery.getChildAt(gallery.getChildCount() - 1);
+        for (int k = cards.size() % 3; k > 0 && k < 3; k++) {
+            LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(0, Theme.dp(124), 1f);
+            sl.leftMargin = Theme.dp(18);
+            last.addView(new View(c), sl);
+        }
         refreshState();
+    }
+
+    // ---------- galeria ----------
+
+    private final LinearLayout gallery;
+    private final java.util.Map<String, LinearLayout> pages = new java.util.LinkedHashMap<>();
+    private final java.util.Map<String, View> cards = new java.util.HashMap<>();
+    private LinearLayout page;
+    private String open;
+
+    /** Cria o card da galeria e a página do assunto (os painéis seguintes entram nela). */
+    private void section(String key, String title, String sub) {
+        page = new LinearLayout(c);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setClipChildren(false);
+        page.setClipToPadding(false);
+        page.setVisibility(View.GONE);
+        col.addView(page, lp(-1, 6));
+        pages.put(key, page);
+
+        int n = cards.size();
+        LinearLayout r;
+        if (n % 3 == 0) {
+            r = row();
+            gallery.addView(r, lp(-1, n == 0 ? 0 : 18));
+        } else {
+            r = (LinearLayout) gallery.getChildAt(gallery.getChildCount() - 1);
+        }
+        com.lumen.play.design.FocusCard card = new com.lumen.play.design.FocusCard(c, Theme.R_CARD);
+        card.setFill(0x8C16161B, 0xE62A2A30);
+        LinearLayout tx = new LinearLayout(c);
+        tx.setOrientation(LinearLayout.VERTICAL);
+        tx.setPadding(Theme.dp(22), Theme.dp(20), Theme.dp(22), Theme.dp(18));
+        tx.addView(Theme.text(c, title, Theme.T_HEADLINE + 2, Theme.TEXT, Theme.BOLD));
+        TextView st = Theme.text(c, sub, Theme.T_CAPTION + 0.5f, Theme.TEXT2, Theme.MED);
+        st.setSingleLine(false);
+        st.setMaxLines(2);
+        tx.addView(st, lp(-1, 8));
+        card.addView(tx, new FrameLayout.LayoutParams(-1, -1));
+        card.setContentDescription(title);
+        card.setOnClickListener(v -> openSection(key));
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, Theme.dp(124), 1f);
+        if (n % 3 > 0) cl.leftMargin = Theme.dp(18);
+        r.addView(card, cl);
+        cards.put(key, card);
+    }
+
+    private void openSection(String key) {
+        open = key;
+        gallery.setVisibility(View.GONE);
+        for (java.util.Map.Entry<String, LinearLayout> e : pages.entrySet())
+            e.getValue().setVisibility(e.getKey().equals(key) ? View.VISIBLE : View.GONE);
+        root.scrollTo(0, 0);
+        root.post(() -> {
+            View f = sectionFocus();
+            if (f != null) f.requestFocus();
+        });
+    }
+
+    private void closeSection() {
+        String k = open;
+        open = null;
+        for (LinearLayout p : pages.values()) p.setVisibility(View.GONE);
+        gallery.setVisibility(View.VISIBLE);
+        root.scrollTo(0, 0);
+        View card = k == null ? null : cards.get(k);
+        if (card != null) root.post(card::requestFocus);
+    }
+
+    /** Primeiro item com foco do assunto aberto. */
+    private View sectionFocus() {
+        if (open == null) return null;
+        if (open.equals("lista")) return Store.configured(c) ? refresh : xtreamMode ? server : m3u;
+        if (open.equals("pessoas") && firstUser != null) return firstUser;
+        java.util.ArrayList<View> fs = new java.util.ArrayList<>();
+        pages.get(open).addFocusables(fs, View.FOCUS_DOWN);
+        return fs.isEmpty() ? null : fs.get(0);
     }
 
     private LinearLayout panel(String eyebrow, String title) {
@@ -79,8 +178,8 @@ public final class SettingsScreen implements Screen {
         p.setClipToPadding(false);
         p.addView(Theme.eyebrow(c, eyebrow));
         p.addView(Theme.text(c, title, Theme.T_TITLE + 2, Theme.TEXT, Theme.BOLD), lp(-2, 8));
-        LinearLayout.LayoutParams l = lp(-1, col.getChildCount() == 0 ? 0 : 18);
-        col.addView(p, l);
+        LinearLayout.LayoutParams l = lp(-1, page.getChildCount() == 0 ? 0 : 18);
+        page.addView(p, l);
         return p;
     }
 
@@ -181,11 +280,15 @@ public final class SettingsScreen implements Screen {
         fillUsers();
     }
 
+    private View firstUser;
+
     private void fillUsers() {
         while (usersPanel.getChildCount() > 2) usersPanel.removeViewAt(2);
-        note(usersPanel, "Cada pessoa tem sua Minha Lista, canais favoritos e Continuar Assistindo.");
+        note(usersPanel, "Cada pessoa tem sua Minha Lista, canais favoritos e Continuar Assistindo. "
+                + "OK escolhe quem está assistindo; segure OK num nome para renomear, editar ou excluir.");
         String active = Users.active(c);
         LinearLayout r = row();
+        firstUser = null;
         for (String id : Users.all(c)) {
             boolean on = id.equals(active);
             GlassButton b = chip(Users.name(c, id));
@@ -196,51 +299,56 @@ public final class SettingsScreen implements Screen {
                 host.hint("Agora é " + Users.name(c, id) + " assistindo.");
                 host.refreshAll();
             });
+            b.setOnLongClickListener(v -> {
+                personMenu(id);
+                return true;
+            });
             addButton(r, b);
+            if (firstUser == null || on) firstUser = b;
         }
         usersPanel.addView(r, lp(-2, 16));
-
-        GlassField name = new GlassField(c, "Nome", false);
-        name.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS);
-        usersPanel.addView(name, lp(-1, 16));
-        LinearLayout a = row();
-        GlassButton rename = chip("Renomear " + Users.name(c, active));
-        rename.setOnClickListener(v -> {
-            if (name.value().isEmpty()) {
-                name.requestFocus();
-                host.hint("Digite o novo nome no campo acima.");
-                return;
-            }
-            Users.rename(c, Users.active(c), name.value());
-            host.refreshAll();
-        });
-        GlassButton add = chip("+ Adicionar pessoa");
-        add.setOnClickListener(v -> {
-            String id = Users.add(c, name.value());
-            host.hint(Users.name(c, id) + " foi adicionada. Escolha quem está assistindo acima.");
-            host.refreshAll();
-        });
-        addButton(a, rename);
-        addButton(a, add);
-        if (Users.all(c).size() > 1) {
-            GlassButton del = chip("Remover " + Users.name(c, active));
-            del.setOnClickListener(v -> {
-                if (!confirmUserRemove) {
-                    confirmUserRemove = true;
-                    del.setText("Toque de novo para remover");
-                    host.hint("Apaga a Minha Lista e o histórico dessa pessoa.");
-                    del.postDelayed(() -> confirmUserRemove = false, 5000);
-                    return;
-                }
-                confirmUserRemove = false;
-                Users.remove(c, Users.active(c));
-                host.refreshAll();
-            });
-            addButton(a, del);
-        }
-        usersPanel.addView(a, lp(-2, 12));
         choice(usersPanel, "Perguntar \"Quem está assistindo?\" ao abrir", new String[] {"Sim", "Não"},
                 Users.askOnStart(c) || Users.all(c).size() < 2 ? 0 : 1, i -> Users.setAskOnStart(c, i == 0));
+    }
+
+    /** Segurar OK numa pessoa: Renomear, Editar (cor) ou Excluir (com confirmação dupla). */
+    private void personMenu(String id) {
+        String name = Users.name(c, id);
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        java.util.List<Runnable> acts = new java.util.ArrayList<>();
+        labels.add("Renomear");
+        acts.add(() -> host.openPopup(new InputScreen(c, host, "Renomear " + name, name, v -> {
+            Users.rename(c, id, v);
+            host.hint("Agora é " + Users.name(c, id) + ".");
+            host.refreshAll();
+        })));
+        labels.add("Editar cor");
+        acts.add(() -> {
+            String[] names = {"Azul", "Rosa", "Verde", "Laranja", "Roxo", "Ciano"};
+            Runnable[] picks = new Runnable[names.length];
+            for (int k = 0; k < names.length; k++) {
+                final int idx = k;
+                picks[k] = () -> {
+                    Users.setColor(c, id, idx);
+                    host.hint("Cor de " + Users.name(c, id) + ": " + names[idx].toLowerCase() + ".");
+                    host.refreshAll();
+                };
+                if (k == Users.colorIndex(c, id)) names[k] = "\u2713\u2002" + names[k];
+            }
+            host.openPopup(new OptionsScreen(c, host, "Cor de " + name, "Aparece quando não há foto.", names, picks));
+        });
+        if (Users.all(c).size() > 1) {
+            labels.add("Excluir");
+            acts.add(() -> host.openPopup(new ConfirmScreen(c, host, "Excluir " + name + "?", "Excluir", () ->
+                    host.openPopup(new ConfirmScreen(c, host,
+                            "Tem certeza? A Minha Lista, os favoritos e o histórico de " + name + " serão apagados.",
+                            "Excluir de vez", () -> {
+                                Users.remove(c, id);
+                                host.hint(name + " foi excluída.");
+                                host.refreshAll();
+                            })))));
+        }
+        host.openPopup(new OptionsScreen(c, host, name, null, labels.toArray(new String[0]), acts.toArray(new Runnable[0])));
     }
 
     // ---------- idioma ----------
@@ -614,14 +722,23 @@ public final class SettingsScreen implements Screen {
 
     @Override
     public View defaultFocus() {
-        return Store.configured(c) ? refresh : xtreamMode ? server : m3u;
+        if (!Store.configured(c) && open == null) openSection("lista");
+        if (open != null) {
+            View f = sectionFocus();
+            if (f != null) return f;
+        }
+        return cards.values().isEmpty() ? root : cards.get(pages.keySet().iterator().next());
     }
 
     @Override
     public boolean onBack() {
-        if (Store.configured(c) && formPanel.getVisibility() == View.VISIBLE) {
+        if ("lista".equals(open) && Store.configured(c) && formPanel.getVisibility() == View.VISIBLE) {
             formPanel.setVisibility(View.GONE);
             refresh.requestFocus();
+            return true;
+        }
+        if (open != null) {
+            closeSection();
             return true;
         }
         return false;
@@ -630,10 +747,11 @@ public final class SettingsScreen implements Screen {
     @Override
     public void onShow() {
         refreshState();
+        host.setNavHidden(root.getScrollY() > Theme.dp(24));
         onSyncProgress(host.syncStatus(), host.syncing());
     }
 
-    @Override public void onHide() {}
+    @Override public void onHide() { host.setNavHidden(false); }
 
     @Override
     public void onCatalogChanged() {
@@ -641,10 +759,7 @@ public final class SettingsScreen implements Screen {
         View f = root.findFocus();
         boolean inUsers = f != null && isIn(usersPanel, f);
         fillUsers();
-        if (inUsers && usersPanel.getChildCount() > 3) {
-            View first = ((ViewGroup) usersPanel.getChildAt(3)).getChildAt(0);
-            if (first != null) first.requestFocus();
-        }
+        if (inUsers && firstUser != null) firstUser.requestFocus();
     }
 
     private static boolean isIn(View parent, View v) {

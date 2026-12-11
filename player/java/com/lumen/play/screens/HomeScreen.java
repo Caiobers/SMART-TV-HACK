@@ -373,6 +373,39 @@ public final class HomeScreen implements Screen {
                 else if (kind == 4) host.openSeries(fm);
                 else host.playChannel(cid == null ? Db.CAT_ALL : cid, fm.id);
             });
+            if (kind == 2 && Db.CAT_FAV.equals(cid)) slot.card.setOnLongClickListener(v -> {
+                host.openPopup(new ConfirmScreen(c, host, "Deseja remover " + fm.title + " dos Favoritos?", "Remover", () ->
+                        Bg.run(() -> {
+                            if (Db.get(c).isFav(fm.skey)) Db.get(c).toggleFav(fm.skey, Db.LIVE);
+                            Bg.ui(() -> {
+                                host.hint(fm.title + " saiu dos Favoritos");
+                                reload();
+                            });
+                        })));
+                return true;
+            });
+            if (kind == 2 && Db.CAT_RECENT.equals(cid)) slot.card.setOnLongClickListener(v -> {
+                boolean fav = Db.get(c).isFav(fm.skey);
+                host.openPopup(new OptionsScreen(c, host, fm.title, null,
+                        new String[] {"Remover do Histórico", fav ? "Remover dos Favoritos" : "Favoritar"},
+                        new Runnable[] {
+                            () -> Bg.run(() -> {
+                                Db.get(c).removeHistory(fm.skey);
+                                Bg.ui(() -> {
+                                    host.hint(fm.title + " saiu do histórico");
+                                    reload();
+                                });
+                            }),
+                            () -> Bg.run(() -> {
+                                boolean on = Db.get(c).toggleFav(fm.skey, Db.LIVE);
+                                Bg.ui(() -> {
+                                    host.hint(on ? "★  " + fm.title + " nos Favoritos" : fm.title + " saiu dos Favoritos");
+                                    reload();
+                                });
+                            })
+                        }));
+                return true;
+            });
             if (kind == 0) slot.card.setOnLongClickListener(v -> {
                 Bg.run(() -> Db.get(c).removeHistory(fm.skey));
                 host.hint("Removido de Continuar Assistindo");

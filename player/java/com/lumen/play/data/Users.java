@@ -49,6 +49,12 @@ public final class Users {
 
     public static int color(Context c, String id) { return COLORS[sp(c).getInt("color_" + id, 0) % COLORS.length]; }
 
+    public static int colorIndex(Context c, String id) { return sp(c).getInt("color_" + id, 0) % COLORS.length; }
+
+    public static void setColor(Context c, String id, int index) {
+        sp(c).edit().putInt("color_" + id, ((index % COLORS.length) + COLORS.length) % COLORS.length).commit();
+    }
+
     public static void rename(Context c, String id, String name) {
         if (name == null || name.trim().isEmpty()) return;
         sp(c).edit().putString("name_" + id, name.trim()).commit();

@@ -398,17 +398,24 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     private boolean closeOverlay() {
         if (overlay == null) return false;
         Screen o = overlay;
-        root.removeView(overlay.view());
+        View ov = overlay.view();
         overlay = null;
         whoExits = false;
         stage.setDescendantFocusability(android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS);
         nav.setDescendantFocusability(android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        nav.setVisibility(View.VISIBLE);
+        // Devolve o foco ANTES de tirar a janela: senão o Android joga o foco na primeira aba (Busca) e troca de tela.
+        View back = overlayReturnFocus;
+        overlayReturnFocus = null;
+        boolean ok = back != null && back.isAttachedToWindow() && back.isShown() && back.requestFocus();
+        if (!ok && current != null) {
+            View d = current.defaultFocus();
+            if (d != null) d.requestFocus();
+        }
+        root.removeView(ov);
         o.onHide();
         // A tela de baixo relê o que pode ter mudado (Minha Lista, joinhas, categorias do Início).
         if (current != null && !(o instanceof PinScreen) && !(o instanceof WhoScreen)) current.onShow();
-        nav.setVisibility(View.VISIBLE);
-        if (overlayReturnFocus != null && overlayReturnFocus.isAttachedToWindow()) overlayReturnFocus.requestFocus();
-        overlayReturnFocus = null;
         return true;
     }
 

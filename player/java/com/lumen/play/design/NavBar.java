@@ -35,13 +35,16 @@ public final class NavBar extends FrameLayout {
         super(c);
         setClipChildren(false);
         setClipToPadding(false);
-        setPadding(Theme.dp(Theme.EDGE), Theme.dp(26), Theme.dp(Theme.EDGE), 0);
+        setPadding(Theme.dp(Theme.EDGE), Theme.dp(26), Theme.dp(Theme.EDGE), Theme.dp(34));
+        // Faixa escura atrás da barra: o conteúdo que sobe some por baixo dela em vez de aparecer pelo vidro.
+        setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {0xE60A0A0C, 0xB30A0A0C, 0x000A0A0C}));
 
         LinearLayout pill = new LinearLayout(c);
         pill.setOrientation(LinearLayout.HORIZONTAL);
         pill.setGravity(Gravity.CENTER_VERTICAL);
         pill.setPadding(Theme.dp(6), Theme.dp(6), Theme.dp(6), Theme.dp(6));
-        pill.setBackground(Theme.glass(0x8C16161B, 0x24FFFFFF, Theme.R_PILL));
+        pill.setBackground(Theme.glass(0xE616161B, 0x24FFFFFF, Theme.R_PILL));
         pill.setClipChildren(false);
         pill.setClipToPadding(false);
         pill.setElevation(Theme.dp(8));
