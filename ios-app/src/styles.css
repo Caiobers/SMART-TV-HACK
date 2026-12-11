@@ -470,3 +470,4 @@ h2 { font-size: clamp(17px, 1.7vw, 22px); font-weight: 600; }
 .player-top.hidden { opacity: 0; pointer-events: none; }
 .see-all { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 12px; text-align: center; background: rgba(255, 255, 255, 0.04); }
 .see-all-arrow { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; font-size: 30px; line-height: 1; background: rgba(255, 255, 255, 0.12); }
+.login-card .pill { justify-content: center; }

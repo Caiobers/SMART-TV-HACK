@@ -17,11 +17,22 @@ export const setAccount = (a) => (a ? write('account', a) : localStorage.removeI
 export const accountKey = (a) => (a ? `${a.server}|${a.user}` : '');
 
 export const COLORS = ['#F5C542', '#FF6B8B', '#5AC8FA', '#34C759', '#AF52DE', '#FF9F0A', '#FF453A', '#64D2FF'];
+/** Versão "solta" (build com VITE_EDITION=solto): sem Caio/Luana; o primeiro acesso pede o nome. */
+export const SOLTO = import.meta.env.VITE_EDITION === 'solto';
 export const getPeople = () =>
-  read('people', [
-    { id: 'caio', name: 'Caio', color: COLORS[0] },
-    { id: 'luana', name: 'Luana', color: COLORS[1] },
-  ]);
+  read(
+    'people',
+    SOLTO
+      ? []
+      : [
+          { id: 'caio', name: 'Caio', color: COLORS[0] },
+          { id: 'luana', name: 'Luana', color: COLORS[1] },
+        ],
+  );
+export function newPerson(people, name) {
+  const base = name.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '') || 'pessoa';
+  return { id: `${base}-${Date.now().toString(36)}`, name: name.trim(), color: COLORS[people.length % COLORS.length] };
+}
 export const setPeople = (p) => write('people', p);
 
 const PREF_DEFAULTS = { engine: 'native', liveFormat: 'm3u8', pin: '', lastPerson: '' };

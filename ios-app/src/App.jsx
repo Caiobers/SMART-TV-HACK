@@ -253,7 +253,18 @@ export default function App() {
   };
 
   if (!account) return <Login onDone={(a) => setAccount(a)} />;
-  if (!person) return <Who people={people} setPeople={setPeople} onPick={choosePerson} />;
+  if (!person) return <Who
+        people={people}
+        onCreate={(name) => {
+          const p = S.newPerson(people, name);
+          setPeople([...people, p]);
+          setPersonId(p.id);
+          setPdata(S.getPersonData(p.id));
+          setPrefs({ ...prefs, lastPerson: p.id });
+          setTab('Início');
+        }}
+        onPick={choosePerson}
+      />;
 
   let body;
   if (!cat) {

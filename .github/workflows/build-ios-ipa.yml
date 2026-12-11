@@ -1,6 +1,8 @@
 # Gera o Holos TV para iPhone/iPad (.ipa SEM assinatura) a cada push que mexe em ios-app/.
 # O SideStore assina o .ipa com o seu Apple ID na hora de instalar.
-# Download: aba Actions > execução mais recente > Artifacts > IPTV-AppleTV.
+# Download: aba Actions > execução mais recente > Artifacts:
+#   IPTV-AppleTV    = versão com Caio e Luana
+#   Holos-TV-Solto  = versão solta para dar a outras pessoas (sem pessoas; o primeiro acesso pede o nome)
 name: Build iOS IPA
 
 on:
@@ -18,6 +20,19 @@ jobs:
   build:
     runs-on: macos-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - edition: completo
+            build: build
+            ipa: IPTV-AppleTV
+            bundle: com.lumen.holostv
+          - edition: solto
+            build: build:solto
+            ipa: Holos-TV-Solto
+            bundle: com.lumen.holostv.solto
+    name: build (${{ matrix.edition }})
     defaults:
       run:
         working-directory: ios-app
@@ -39,7 +54,7 @@ jobs:
         run: npm ci
 
       - name: Build web (Vite)
-        run: npm run build
+        run: npm run ${{ matrix.build }}
 
       - name: Copiar para o projeto iOS (Capacitor sync)
         run: npx cap sync ios
@@ -57,24 +72,25 @@ jobs:
             -derivedDataPath build \
             MARKETING_VERSION="0.1.${{ github.run_number }}" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            PRODUCT_BUNDLE_IDENTIFIER="${{ matrix.bundle }}" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             build | tee xcodebuild.log | grep -E '^(\*\*|error:|.*error:|warning: .*CapacitorView)' || true
           test -d build/Build/Products/Release-iphoneos/App.app || { tail -80 xcodebuild.log; exit 1; }
 
-      - name: Empacotar Payload/ como IPTV-AppleTV.ipa
+      - name: Empacotar Payload/ como ${{ matrix.ipa }}.ipa
         run: |
-          rm -rf Payload IPTV-AppleTV.ipa
+          rm -rf Payload "${{ matrix.ipa }}.ipa"
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/App.app Payload/
-          zip -qry IPTV-AppleTV.ipa Payload
-          ls -lh IPTV-AppleTV.ipa
+          zip -qry "${{ matrix.ipa }}.ipa" Payload
+          ls -lh "${{ matrix.ipa }}.ipa"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: IPTV-AppleTV
-          path: ios-app/IPTV-AppleTV.ipa
+          name: ${{ matrix.ipa }}
+          path: ios-app/${{ matrix.ipa }}.ipa
           retention-days: 30
           if-no-files-found: error
 
@@ -82,6 +98,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: xcodebuild-log
+          name: xcodebuild-log-${{ matrix.edition }}
           path: ios-app/xcodebuild.log
           if-no-files-found: ignore

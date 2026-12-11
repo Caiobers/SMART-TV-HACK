@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Pill } from '../components/ui.jsx';
 import { capabilities, isNativeIOS } from '../lib/player.js';
-import { COLORS, fmtAgo, isFinished } from '../lib/store.js';
+import { COLORS, fmtAgo, isFinished, newPerson } from '../lib/store.js';
 import { playLive, resume } from '../lib/actions.js';
 
 function Row({ label, hint, children }) {
@@ -70,6 +70,19 @@ function People({ ctx }) {
   return (
     <Panel eyebrow="Quem está assistindo" title="Pessoas">
       <p className="muted small">Toque numa pessoa para renomear, mudar a cor ou excluir.</p>
+      <div className="row-gap wrap">
+        <Pill
+          onClick={() => {
+            const n = prompt('Nome da nova pessoa');
+            if (!n || !n.trim()) return;
+            setPeople([...people, newPerson(people, n)]);
+            ctx.say(`${n.trim()} criada. Troque em Quem está assistindo?`);
+          }}
+        >
+          + Criar pessoa
+        </Pill>
+        <Pill onClick={() => menu(ctx.person)}>Editar {ctx.person.name}</Pill>
+      </div>
       <div className="people-row">
         {people.map((p) => (
           <button key={p.id} className="person-chip" onClick={() => menu(p)}>
