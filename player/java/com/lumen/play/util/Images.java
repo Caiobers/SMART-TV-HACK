@@ -108,6 +108,16 @@ public final class Images {
         return url.substring(0, st) + pick + url.substring(en);
     }
 
+    /**
+     * Link de capa em pé (ex.: TMDB w600_and_h900_bestv2). Muitos servidores mandam a capa no lugar da imagem larga
+     * (backdrop_path); usada como fundo 16:9 ela fica cortada e borrada, então é melhor tratar como "sem fundo".
+     */
+    public static boolean portrait(String url) {
+        if (url == null) return false;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("/w(\\d+)_and_h(\\d+)").matcher(url);
+        return m.find() && Integer.parseInt(m.group(2)) > Integer.parseInt(m.group(1));
+    }
+
     /** Busca em segundo plano e entrega na thread principal (null se falhar). */
     public static void get(Context ctx, String src, int w, int h, Callback cb) {
         final String url = sharper(src, w, h);

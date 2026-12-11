@@ -324,6 +324,7 @@ public final class Sync {
                     if (poster == null) poster = first(info, "cover_big");
                     if (poster == null) poster = first(info, "cover");
                     backdrop = first(info, "backdrop_path");
+                    if (com.lumen.play.util.Images.portrait(backdrop)) backdrop = null; // é a capa, não um fundo
                 }
             } catch (Exception e) {
                 // sem rede agora: tenta de novo numa próxima vez
@@ -358,6 +359,7 @@ public final class Sync {
         String secs = first(info, "duration_secs");
         if (secs != null) m.durationMin = (int) (parseLong(secs) / 60);
         m.backdrop = first(info, "backdrop_path");
+        if (com.lumen.play.util.Images.portrait(m.backdrop)) m.backdrop = null; // o servidor mandou a capa como fundo
         if (m.poster == null) m.poster = first(info, "movie_image");
         if (m.poster == null) m.poster = first(info, "cover");
         String r = first(info, "rating");

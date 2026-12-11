@@ -73,7 +73,9 @@ public final class Cards {
 
     public static Slot wide(Context c, Media m) {
         FocusCard card = new FocusCard(c, Theme.R_CARD);
-        card.setArt(art(c, card, new Art(Art.STILL, m.seed, null), m.backdrop != null ? m.backdrop : m.poster, WIDE_W, WIDE_H, true));
+        // Sem imagem larga: a capa em pé aparece inteira sobre a arte do card, em vez de cortada numa faixa.
+        boolean hasWide = m.backdrop != null && !Images.portrait(m.backdrop);
+        card.setArt(art(c, card, new Art(Art.STILL, m.seed, null), hasWide ? m.backdrop : m.poster, WIDE_W, WIDE_H, hasWide));
 
         View shade = new View(c);
         shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,

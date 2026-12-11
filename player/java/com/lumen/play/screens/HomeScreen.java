@@ -331,7 +331,7 @@ public final class HomeScreen implements Screen {
             }
             // Destaque sem imagem larga fica borrado esticado na tela toda: com pelo menos 2 que têm, roda só esses.
             List<Media> wide = new ArrayList<>();
-            for (Media m : list) if (m.backdrop != null) wide.add(m);
+            for (Media m : list) if (m.backdrop != null && !Images.portrait(m.backdrop)) wide.add(m);
             if (wide.size() >= 2 && wide.size() < list.size()) {
                 Bg.ui(() -> {
                     if (featured != list) return;
@@ -472,6 +472,7 @@ public final class HomeScreen implements Screen {
     }
 
     private void loadHeroArt(Media m, android.widget.ImageView target) {
+        if (Images.portrait(m.backdrop)) m.backdrop = null;
         String url = m.backdrop != null ? m.backdrop : m.poster;
         if (url == null) return;
         // Fundo do destaque na resolução da tela: pede a imagem original do TMDB e decodifica na largura da TV (1920).
@@ -483,6 +484,9 @@ public final class HomeScreen implements Screen {
         }
         Images.get(c, url, w, h, bmp -> {
             if (bmp == null || featured.isEmpty() || featured.get(heroIndex) != m) return;
+            // Só a capa em pé: inteira à direita, na altura da tela, em vez de esticada e borrada na tela toda.
+            target.setScaleType(m.backdrop == null && bmp.getHeight() > bmp.getWidth()
+                    ? android.widget.ImageView.ScaleType.FIT_END : android.widget.ImageView.ScaleType.CENTER_CROP);
             target.setImageBitmap(bmp);
             target.setAlpha(target == backs[front] ? target.getAlpha() : target.getAlpha());
             host.setAmbient(Images.ambient(bmp));
