@@ -90,7 +90,17 @@ public final class CatalogScreen implements Screen {
         cl.bottomMargin = Theme.dp(28);
         body.addView(cf, cl);
 
-        grid = new GridView(c);
+        grid = new GridView(c) {
+            @Override
+            protected void dispatchDraw(android.graphics.Canvas cv) {
+                // Recorta só em cima (os pôsteres rolam por baixo da busca). Dos lados não: o card em foco cresce 7%
+                // e a moldura dos cantos esquerdo e direito precisa aparecer inteira no recuo lateral.
+                int save = cv.save();
+                cv.clipRect(0, getPaddingTop(), getWidth(), getHeight());
+                super.dispatchDraw(cv);
+                cv.restoreToCount(save);
+            }
+        };
         grid.setColumnWidth(Theme.dp(Cards.POSTER_W));
         grid.setNumColumns(GridView.AUTO_FIT);
         grid.setStretchMode(GridView.STRETCH_SPACING); // 1ª e última colunas rentes às bordas: alinham com a busca
@@ -100,8 +110,7 @@ public final class CatalogScreen implements Screen {
         grid.setDrawSelectorOnTop(false);
         grid.setVerticalScrollBarEnabled(false);
         grid.setClipChildren(false);
-        // Recorta na borda de cima: os pôsteres rolam por baixo da busca, sem passar por cima dela.
-        grid.setClipToPadding(true);
+        grid.setClipToPadding(false); // o recorte de cima é feito no dispatchDraw acima
         grid.setPadding(Theme.dp(22), Theme.dp(18), Theme.dp(22), Theme.dp(10));
         grid.setCacheColorHint(0);
         gridAdapter = new GridAdapter();
