@@ -287,8 +287,21 @@ public final class PlayerActivity extends Activity {
         guide.setVisibility(View.GONE);
         root.addView(guide, gl);
         guideList.setOnItemClickListener((p, v, pos, id) -> {
+            guideList.removeCallbacks(guideZap);
             hideGuide();
             if (pos != index) playIndex(pos);
+        });
+        // Assistir enquanto navega: o canal sob o seletor entra quase na hora, com a lista aberta.
+        guideList.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(android.widget.AdapterView<?> p, View v, int pos, long id) {
+                guideList.removeCallbacks(guideZap);
+                if (guide.getVisibility() != View.VISIBLE || pos == index) return;
+                guidePos = pos;
+                guideList.postDelayed(guideZap, 350);
+            }
+
+            @Override public void onNothingSelected(android.widget.AdapterView<?> p) {}
         });
 
         // Próximo episódio (contagem), no canto de baixo à direita.
@@ -452,6 +465,14 @@ public final class PlayerActivity extends Activity {
     }
 
     private void zap(int dir) { playIndex(index + dir); }
+
+    private int guidePos = -1;
+    private final Runnable guideZap = () -> {
+        if (guide.getVisibility() != View.VISIBLE || guidePos < 0 || guidePos == index) return;
+        playIndex(guidePos);
+        hideInfo(); // a lista já mostra o nome; a barra de baixo fica para quando fechar
+        guideAdapter.notifyDataSetChanged();
+    };
 
     private void bindInfo(Media m) {
         keysHint.setText(liveMode ? "OK  Favoritar, áudio e legendas      ↑ ↓  Trocar canal      ←  Lista      →  Canal anterior"

@@ -70,6 +70,12 @@ public final class Store {
     public static void setUa(Context c, String ua) { sp(c).edit().putString("ua", ua == null ? "" : ua.trim()).apply(); }
     public static void setLastSync(Context c, long t) { sp(c).edit().putLong("last_sync", t).apply(); }
     public static void setAccount(Context c, String s) { sp(c).edit().putString("account", s).apply(); }
+    /** Vencimento da assinatura (ms), como o servidor informa no login; 0 = sem data. */
+    public static long expiry(Context c) { return sp(c).getLong("expiry", 0); }
+    public static void setExpiry(Context c, long ms) { sp(c).edit().putLong("expiry", ms).apply(); }
+    /** Dia (aaaammdd) do último aviso de vencimento, para avisar no máximo uma vez por dia. */
+    public static int expiryWarned(Context c) { return sp(c).getInt("expiry_warned", 0); }
+    public static void setExpiryWarned(Context c, int day) { sp(c).edit().putInt("expiry_warned", day).apply(); }
 
     public static void clear(Context c) { sp(c).edit().clear().apply(); }
 

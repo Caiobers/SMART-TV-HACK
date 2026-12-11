@@ -314,7 +314,9 @@ public final class Db extends SQLiteOpenHelper {
      */
     public List<String[]> needArt(int limit) {
         List<String[]> out = new ArrayList<>();
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT i.skey, i.sid, i.kind FROM fav f JOIN item i ON i.skey=f.skey "
+        // Minha Lista e filmes começados (Continuar Assistindo).
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT i.skey, i.sid, i.kind FROM (SELECT skey FROM fav UNION "
+                + "SELECT skey FROM hist WHERE kind='vod' AND pos > 30000) f JOIN item i ON i.skey=f.skey "
                 + "LEFT JOIN art a ON a.skey=i.skey WHERE i.kind IN ('vod','series') AND i.sid IS NOT NULL AND (a.skey IS NULL "
                 + "OR a.ts < ? OR (a.poster IS NULL AND a.ts < ?)) GROUP BY i.skey ORDER BY a.ts LIMIT " + limit,
                 new String[] {String.valueOf(System.currentTimeMillis() - 30L * 86_400_000L),
@@ -322,6 +324,38 @@ public final class Db extends SQLiteOpenHelper {
             while (c.moveToNext()) out.add(new String[] {c.getString(0), c.getString(1), c.getString(2)});
         }
         return out;
+    }
+
+    /**
+     * Diagnóstico (logcat "HolosArt"): de onde vêm as capas e em que tamanho do TMDB. Só servidor e tamanho,
+     * nunca o caminho completo do link.
+     */
+    public String artReport() {
+        java.util.Map<String, Integer> n = new java.util.TreeMap<>();
+        String[] qs = {"SELECT logo FROM item WHERE kind IN ('vod','series') AND logo IS NOT NULL ORDER BY added DESC LIMIT 400",
+                "SELECT poster FROM art WHERE poster IS NOT NULL LIMIT 200", "SELECT backdrop FROM art WHERE backdrop IS NOT NULL LIMIT 200"};
+        String[] tag = {"capa", "minhalista", "fundo"};
+        for (int q = 0; q < qs.length; q++) {
+            try (Cursor c = getReadableDatabase().rawQuery(qs[q], null)) {
+                while (c.moveToNext()) {
+                    String u = c.getString(0);
+                    android.net.Uri uri = android.net.Uri.parse(u);
+                    String host = uri.getHost() == null ? "?" : uri.getHost();
+                    String size = "";
+                    int i = u.indexOf("/t/p/");
+                    if (i >= 0) {
+                        int e = u.indexOf('/', i + 5);
+                        if (e > 0) size = " " + u.substring(i + 5, e);
+                    }
+                    String k = tag[q] + " " + host + size;
+                    Integer v = n.get(k);
+                    n.put(k, v == null ? 1 : v + 1);
+                }
+            } catch (RuntimeException ignored) {
+                // coluna/tabela ausente em lista M3U
+            }
+        }
+        return n.toString();
     }
 
     public void putArt(String skey, String poster, String backdrop) {
@@ -552,12 +586,14 @@ public final class Db extends SQLiteOpenHelper {
     /** "Continuar Assistindo": filmes e episódios começados e não terminados, mais recentes primeiro. */
     public List<Media> continueWatching(int limit) {
         List<Media> out = new ArrayList<>();
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT skey, kind, name, sub, logo, url, pos, dur FROM hist "
-                + "WHERE usr=? AND kind IN ('vod','episode') AND pos > 30000 AND NOT " + done("") + " "
-                + "AND skey NOT IN (SELECT skey FROM seen WHERE usr=hist.usr) "
-                + (app != null && Prefs.locked(app) ? "AND skey NOT IN (SELECT i.skey FROM item i JOIN cat k ON k.kind=i.kind "
+        // Card largo: fundo 16:9 do filme (tabela art) quando existe; a capa em pé fica cortada numa faixa.
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT h.skey, h.kind, h.name, h.sub, h.logo, h.url, h.pos, h.dur, "
+                + "a.backdrop FROM hist h LEFT JOIN art a ON a.skey=h.skey "
+                + "WHERE h.usr=? AND h.kind IN ('vod','episode') AND h.pos > 30000 AND NOT " + done("h.") + " "
+                + "AND h.skey NOT IN (SELECT skey FROM seen WHERE usr=h.usr) "
+                + (app != null && Prefs.locked(app) ? "AND h.skey NOT IN (SELECT i.skey FROM item i JOIN cat k ON k.kind=i.kind "
                         + "AND k.cid=i.cid AND k.adult=1) " : "")
-                + "ORDER BY ts DESC LIMIT " + limit, new String[] {u()})) {
+                + "ORDER BY h.ts DESC LIMIT " + limit, new String[] {u()})) {
             while (c.moveToNext()) {
                 Media m = new Media(EPISODE.equals(c.getString(1)) ? Media.EPISODE : Media.MOVIE,
                         c.getString(0).hashCode(), c.getString(2));
@@ -572,6 +608,7 @@ public final class Db extends SQLiteOpenHelper {
                     m.remainingMin = (int) Math.max(1, (dur - pos) / 60000);
                 }
                 m.resumeMs = pos;
+                m.backdrop = c.getString(8);
                 out.add(m);
             }
         }

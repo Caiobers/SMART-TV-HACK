@@ -154,6 +154,9 @@ public final class Sync {
             conn.disconnect();
         }
         if (!"1".equals(auth)) throw new AuthException("Usuário ou senha incorretos.");
+        if (exp != null && exp.matches("\\d{9,}")) Store.setExpiry(c, Long.parseLong(exp) * 1000);
+        else Store.setExpiry(c, 0);
+        if ("Expired".equalsIgnoreCase(status)) throw new AuthException("A assinatura IPTV venceu. Renove com o seu fornecedor.");
         if (status != null && !"Active".equalsIgnoreCase(status)) throw new AuthException("Conta " + status + ".");
         StringBuilder acc = new StringBuilder("Conta ativa");
         if (exp != null && exp.matches("\\d{9,}")) {
@@ -328,6 +331,11 @@ public final class Sync {
             }
             db.putArt(it[0], poster, backdrop);
             if (poster != null) any = true;
+            // Deixa no disco já no tamanho dos cards (capa e card largo), sem esperar aparecer na tela.
+            com.lumen.play.util.Images.prefetch(c, poster, com.lumen.play.design.Theme.dp(com.lumen.play.design.Cards.POSTER_W),
+                    com.lumen.play.design.Theme.dp(com.lumen.play.design.Cards.POSTER_H));
+            com.lumen.play.util.Images.prefetch(c, backdrop, com.lumen.play.design.Theme.dp(com.lumen.play.design.Cards.WIDE_W),
+                    com.lumen.play.design.Theme.dp(com.lumen.play.design.Cards.WIDE_H));
         }
         return any;
     }

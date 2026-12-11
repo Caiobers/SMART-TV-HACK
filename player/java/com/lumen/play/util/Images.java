@@ -25,7 +25,8 @@ public final class Images {
 
     public interface Callback { void done(Bitmap b); }
 
-    private static final LruCache<String, Bitmap> MEM = new LruCache<String, Bitmap>(10 * 1024 * 1024) {
+    // Cores completas (ARGB_8888) para não aparecer degradê "em faixas" nas capas; a TV dá 192 MB por app.
+    private static final LruCache<String, Bitmap> MEM = new LruCache<String, Bitmap>(28 * 1024 * 1024) {
         @Override
         protected int sizeOf(String key, Bitmap value) { return value.getByteCount(); }
     };
@@ -61,6 +62,8 @@ public final class Images {
 
     private static final int[] TMDB_POSTER = {92, 154, 185, 342, 500, 780};
     private static final int[] TMDB_WIDE = {300, 780, 1280};
+    /** Fundo em tela cheia: pede a imagem original do TMDB (decodificada no tamanho da tela). */
+    public static final int FULL = 1 << 14;
 
     /**
      * Imagens do TMDB (image.tmdb.org/t/p/w185/…) vêm no tamanho que o provedor escolheu, quase sempre
@@ -74,14 +77,27 @@ public final class Images {
         boolean wide = w > h;
         int[] sizes = wide ? TMDB_WIDE : TMDB_POSTER;
         String pick = "original";
+        // Um passo acima do tamanho do card (ele cresce 7% no foco): capa de 264 px pede w500, card largo w780.
+        int need = w * 3 / 2;
         for (int s : sizes) {
-            if (s >= w) {
+            if (w < FULL && s >= need) {
                 pick = "w" + s;
                 break;
             }
         }
         String cur = url.substring(st, en);
         if (cur.equals(pick)) return url;
+        // "w600_and_h900_bestv2" e afins: tamanho fixo do TMDB; troca só se o pedido for maior.
+        if (cur.contains("_and_")) {
+            try {
+                int cw = Integer.parseInt(cur.substring(1, cur.indexOf('_')));
+                if (!"original".equals(pick) && cw >= Integer.parseInt(pick.substring(1))) return url;
+                if (!"original".equals(pick)) return url.substring(0, st) + pick + url.substring(en);
+                return cw >= 1280 ? url : url.substring(0, st) + "original" + url.substring(en);
+            } catch (RuntimeException e) {
+                return url;
+            }
+        }
         // Nunca troca por uma imagem menor que a atual.
         try {
             if (cur.startsWith("w") && pick.startsWith("w") && Integer.parseInt(cur.substring(1)) >= Integer.parseInt(pick.substring(1))) return url;
@@ -95,8 +111,14 @@ public final class Images {
     /** Busca em segundo plano e entrega na thread principal (null se falhar). */
     public static void get(Context ctx, String src, int w, int h, Callback cb) {
         final String url = sharper(src, w, h);
+        if (w >= FULL) { // tamanho real: largura da tela
+            int sw = ctx.getResources().getDisplayMetrics().widthPixels;
+            h = h * sw / w;
+            w = sw;
+        }
+        final int fw = w, fh = h;
         Context app = ctx.getApplicationContext();
-        String k = key(url, w, h);
+        String k = key(url, fw, fh);
         Bitmap hit = MEM.get(k);
         if (hit != null) {
             cb.done(hit);
@@ -112,7 +134,7 @@ public final class Images {
             Bitmap b = null;
             try {
                 byte[] data = bytes(app, url);
-                if (data != null) b = decode(data, w, h);
+                if (data != null) b = decode(data, fw, fh);
             } catch (Exception | OutOfMemoryError ignored) {
                 // sem imagem: o card fica com a arte gerada
             }
@@ -120,6 +142,20 @@ public final class Images {
             else synchronized (FAILED) { FAILED.add(url); }
             final Bitmap fb = b;
             Bg.ui(() -> cb.done(fb));
+        });
+    }
+
+    /** Baixa para o disco sem decodificar (Minha Lista: já fica pronta antes de aparecer). */
+    public static void prefetch(Context ctx, String src, int w, int h) {
+        if (src == null || src.isEmpty()) return;
+        final String url = sharper(src, w, h);
+        final Context app = ctx.getApplicationContext();
+        Bg.net(() -> {
+            try {
+                bytes(app, url);
+            } catch (Exception ignored) {
+                // tenta de novo quando o card aparecer
+            }
         });
     }
 
@@ -200,7 +236,7 @@ public final class Images {
         while (o.outWidth / (s * 2) >= w && o.outHeight / (s * 2) >= h) s *= 2;
         BitmapFactory.Options o2 = new BitmapFactory.Options();
         o2.inSampleSize = s;
-        o2.inPreferredConfig = "image/png".equals(o.outMimeType) ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
+        o2.inPreferredConfig = Bitmap.Config.ARGB_8888;
         return BitmapFactory.decodeByteArray(data, 0, data.length, o2);
     }
 

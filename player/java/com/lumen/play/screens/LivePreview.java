@@ -18,7 +18,8 @@ import com.lumen.play.util.Playback;
  * ou ao abrir a tela cheia (o plano do provedor limita as telas simultâneas).
  */
 final class LivePreview {
-    private static final long DWELL_MS = 700;
+    /** Pausa curta antes de conectar: troca quase na hora, sem abrir conexão a cada seta segurada. */
+    private static final long DWELL_MS = 250;
 
     private final Context c;
     private final TextureView video;
@@ -38,10 +39,15 @@ final class LivePreview {
     /** Canal novo sob o seletor: some com o vídeo anterior e agenda o novo. */
     void select(String streamUrl) {
         video.removeCallbacks(startTask);
-        if (player != null) player.stop();
-        showCover(true);
+        if (streamUrl != null && streamUrl.equals(url) && player != null && player.isPlaying()) return; // já é este
         url = streamUrl;
-        if (url != null && !url.isEmpty()) video.postDelayed(startTask, DWELL_MS);
+        if (url == null || url.isEmpty()) {
+            if (player != null) player.stop();
+            showCover(true);
+            return;
+        }
+        // O quadro do canal anterior fica na tela até o novo mostrar a primeira imagem (sem piscar preto).
+        video.postDelayed(startTask, DWELL_MS);
     }
 
     private void startNow() {
@@ -53,6 +59,7 @@ final class LivePreview {
             player.addListener(listener);
         }
         triedHls = Playback.looksHls(url);
+        player.stop();
         player.setMediaSource(Playback.source(http, url, triedHls));
         player.prepare();
         player.setPlayWhenReady(true);

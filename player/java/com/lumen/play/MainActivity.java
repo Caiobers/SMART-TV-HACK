@@ -92,6 +92,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
             refreshGuide(false);
         }
         com.lumen.play.util.Nightly.schedule(this); // atualização da madrugada
+        Bg.run(() -> android.util.Log.i("HolosArt", Db.get(this).artReport()));
         handleIntent(getIntent());
         if (b == null && !WatchNext.ACTION_RESUME.equals(getIntent().getAction()) && !getIntent().getBooleanExtra("sameUser", false) && !getIntent().getBooleanExtra("configured", false)
                 && Users.askOnStart(this) && Store.configured(this)) showWho(true);
@@ -424,6 +425,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         }
         root.removeView(ov);
         o.onHide();
+        if (o instanceof WhoScreen) stage.postDelayed(this::checkExpiry, 1200);
         // A tela de baixo relê o que pode ter mudado (Minha Lista, joinhas, categorias do Início).
         if (current != null && !(o instanceof PinScreen) && !(o instanceof WhoScreen)) current.onShow();
         return true;
@@ -553,6 +555,36 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         super.onResume();
         if (current != null) current.onShow();
         if (overlay != null) overlay.onShow();
+        stage.postDelayed(this::checkExpiry, 2500);
+    }
+
+    /** Assinatura vence em até 7 dias (ou já venceu): avisa uma vez por dia, sem atrapalhar outra janela aberta. */
+    private void checkExpiry() {
+        if (isFinishing() || overlay != null || !Store.configured(this)) return;
+        long exp = Store.expiry(this);
+        if (exp <= 0) return;
+        java.util.Calendar now = java.util.Calendar.getInstance();
+        int today = now.get(java.util.Calendar.YEAR) * 10000 + (now.get(java.util.Calendar.MONTH) + 1) * 100 + now.get(java.util.Calendar.DAY_OF_MONTH);
+        if (Store.expiryWarned(this) == today) return;
+        // Dias de calendário até o vencimento (hoje = 0).
+        java.util.Calendar d0 = (java.util.Calendar) now.clone();
+        d0.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        d0.set(java.util.Calendar.MINUTE, 0);
+        d0.set(java.util.Calendar.SECOND, 0);
+        d0.set(java.util.Calendar.MILLISECOND, 0);
+        long days = (long) Math.floor((exp - d0.getTimeInMillis()) / 86_400_000d);
+        if (days > 7) return;
+        Store.setExpiryWarned(this, today);
+        String date = java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG, new java.util.Locale("pt", "BR"))
+                .format(new java.util.Date(exp));
+        String title = exp < System.currentTimeMillis() ? "Sua assinatura IPTV venceu"
+                : days <= 0 ? "Sua assinatura IPTV vence hoje"
+                : days == 1 ? "Sua assinatura IPTV vence amanhã"
+                : "Sua assinatura IPTV vence em " + days + " dias";
+        String sub = (exp < System.currentTimeMillis() ? "Venceu em " : "Vencimento: ") + date
+                + ". Renove com o seu fornecedor para não perder os canais.";
+        openPopup(new com.lumen.play.screens.OptionsScreen(this, this, title, sub, new String[] {"Entendi"},
+                new Runnable[] {() -> {}}));
     }
 
     @Override

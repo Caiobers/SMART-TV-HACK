@@ -329,6 +329,17 @@ public final class HomeScreen implements Screen {
                     loadHeroArt(m, backs[front]);
                 });
             }
+            // Destaque sem imagem larga fica borrado esticado na tela toda: com pelo menos 2 que têm, roda só esses.
+            List<Media> wide = new ArrayList<>();
+            for (Media m : list) if (m.backdrop != null) wide.add(m);
+            if (wide.size() >= 2 && wide.size() < list.size()) {
+                Bg.ui(() -> {
+                    if (featured != list) return;
+                    featured = wide;
+                    buildDots();
+                    showHero(0, 0);
+                });
+            }
         });
     }
 
@@ -463,8 +474,8 @@ public final class HomeScreen implements Screen {
     private void loadHeroArt(Media m, android.widget.ImageView target) {
         String url = m.backdrop != null ? m.backdrop : m.poster;
         if (url == null) return;
-        // Fundo do destaque mais nítido: até 1280 px de largura (TMDB w1280), sem decodificar 4K numa TV com pouca RAM.
-        int w = Math.min(1280, c.getResources().getDisplayMetrics().widthPixels), h = w * 9 / 16;
+        // Fundo do destaque na resolução da tela: pede a imagem original do TMDB e decodifica na largura da TV (1920).
+        int w = Images.FULL, h = Images.FULL * 9 / 16;
         if (m.backdrop == null) {
             // Só tem a capa (em pé): pede no tamanho de capa do TMDB (w780), que existe para pôsteres.
             w = 780;
