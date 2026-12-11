@@ -291,7 +291,7 @@ public final class PlayerActivity extends Activity {
             if (pos != index) playIndex(pos);
         });
 
-        // Próximo episódio (contagem) e Pular abertura, no canto de baixo à direita.
+        // Próximo episódio (contagem), no canto de baixo à direita.
         nextCard = Theme.text(this, "", Theme.T_BODY, Theme.TEXT, Theme.SEMI);
         nextCard.setSingleLine(false);
         nextCard.setLineSpacing(Theme.dp(4), 1f);
@@ -301,13 +301,6 @@ public final class PlayerActivity extends Activity {
         FrameLayout.LayoutParams ncl = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.BOTTOM);
         ncl.setMargins(0, 0, Theme.dp(48), Theme.dp(48));
         root.addView(nextCard, ncl);
-        skipPill = Theme.text(this, "OK  Pular abertura", Theme.T_BODY, Theme.ON_LIGHT, Theme.SEMI);
-        skipPill.setPadding(Theme.dp(20), Theme.dp(10), Theme.dp(20), Theme.dp(10));
-        skipPill.setBackground(Theme.round(0xF2FFFFFF, Theme.R_PILL));
-        skipPill.setVisibility(View.GONE);
-        FrameLayout.LayoutParams skl = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.BOTTOM);
-        skl.setMargins(0, 0, Theme.dp(48), Theme.dp(170));
-        root.addView(skipPill, skl);
         // "Tem alguém assistindo?" (vídeo pausado por muito tempo).
         idleBox = new LinearLayout(this);
         idleBox.setOrientation(LinearLayout.VERTICAL);
@@ -627,14 +620,13 @@ public final class PlayerActivity extends Activity {
 
     private boolean choosingResume, resumeAsked;
 
-    // ---------- próximo episódio e pular abertura ----------
+    // ---------- próximo episódio ----------
 
     private String seriesSid, seriesTitle;
     private Media nextEp;
     private boolean countingDown, nextOffered;
     private int countdown;
-    private TextView nextCard, skipPill;
-    private long skipShownAt = -1;
+    private TextView nextCard;
 
     /** Acha o episódio seguinte (mesma série, na ordem) em segundo plano. */
     private void loadNextEpisode() {
@@ -714,36 +706,12 @@ public final class PlayerActivity extends Activity {
         current = m;
         nextEp = null;
         nextOffered = false;
-        skipShownAt = -1;
         resumeAsked = true;
         long resume = Db.get(this).resumePos(m.skey);
         start(m, resume > 0 ? resume : 0);
         bindInfo(m);
         showInfo();
         loadNextEpisode();
-    }
-
-    /**
-     * "Pular abertura": o provedor não informa onde a abertura termina, então o botão aparece nos 3 primeiros
-     * minutos do episódio (por 8 s, e de novo junto com a barra) e pula 85 s, a duração típica de uma abertura.
-     */
-    private void updateSkip(long pos) {
-        if (skipPill == null) return;
-        boolean episode = Db.EPISODE.equals(vodKind) && !countingDown;
-        boolean window = episode && pos > 5_000 && pos < 180_000;
-        if (window && skipShownAt < 0) skipShownAt = android.os.SystemClock.uptimeMillis();
-        boolean show = window && (android.os.SystemClock.uptimeMillis() - skipShownAt < 8_000 || infoVisible());
-        skipPill.setVisibility(show ? View.VISIBLE : View.GONE);
-    }
-
-    private boolean skipVisible() { return skipPill != null && skipPill.getVisibility() == View.VISIBLE; }
-
-    private void skipIntro() {
-        if (player == null) return;
-        long target = Math.min(player.getCurrentPosition() + 85_000, Math.max(0, player.getDuration() - 5_000));
-        player.seekTo(target);
-        skipPill.setVisibility(View.GONE);
-        skipShownAt = 0; // não volta a aparecer sozinho neste episódio
     }
 
     // ---------- canal anterior ----------
@@ -1012,7 +980,6 @@ public final class PlayerActivity extends Activity {
                     nextOffered = true;
                     startNextCountdown();
                 }
-                updateSkip(pos);
                 if (dur > 0) {
                     seekBar.set(pos / (float) dur);
                     timeLeft.setText(clock(pos));
@@ -1141,10 +1108,6 @@ public final class PlayerActivity extends Activity {
                 if (e.isCanceled()) return true;
                 if (countingDown) {
                     playNextEpisode();
-                    return true;
-                }
-                if (skipVisible()) {
-                    skipIntro();
                     return true;
                 }
                 if ((e.getEventTime() - e.getDownTime()) > 600) {

@@ -832,6 +832,10 @@ public final class SettingsScreen implements Screen {
         LinearLayout q = panel("Séries", "Próximo episódio automático");
         note(q, "No fim do episódio, o próximo começa sozinho depois de 10 segundos (OK começa na hora, Voltar cancela).");
         choice(q, "auto_next", Prefs.autoNext(c) ? 1 : 0, new String[] {"Ligado", "Desligado"}, new int[] {1, 0});
+        LinearLayout w = panel("Filmes e séries", "Marcar como assistido");
+        note(w, "Depois de ver essa parte do filme ou episódio, ele fica marcado como assistido e sai do Continuar Assistindo. "
+                + "Segurar OK num episódio também marca ou desmarca.");
+        choice(w, "seen_pct", Prefs.seenPct(c), new String[] {"85%", "91%", "95%", "Só no fim"}, new int[] {85, 91, 95, 0});
         LinearLayout n = panel("Lista", "Atualizar de madrugada");
         note(n, "Por volta das 4h a lista é baixada de novo, para a TV já abrir com os lançamentos e o guia do dia.");
         choice(n, "nightly", Prefs.nightly(c) ? 1 : 0, new String[] {"Ligado", "Desligado"}, new int[] {1, 0});

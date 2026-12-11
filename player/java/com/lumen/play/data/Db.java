@@ -344,7 +344,7 @@ public final class Db extends SQLiteOpenHelper {
         String sql = "SELECT " + cols + ", r.val, MAX(COALESCE(h.ts, 0), COALESCE(r.ts, 0)) AS t FROM item i "
                 + "LEFT JOIN hist h ON h.skey=i.skey AND h.usr=? LEFT JOIN rate r ON r.skey=i.skey AND r.usr=? "
                 + "LEFT JOIN art a ON a.skey=i.skey "
-                + "WHERE i.kind IN ('vod','series') AND (r.val IS NOT NULL OR (i.kind='vod' AND h.dur > 0 AND h.pos >= h.dur - 90000))"
+                + "WHERE i.kind IN ('vod','series') AND (r.val IS NOT NULL OR (i.kind='vod' AND " + done("h.") + "))"
                 + safe("i.") + " GROUP BY i.skey ORDER BY t DESC LIMIT " + limit;
         try (Cursor c = getReadableDatabase().rawQuery(sql, new String[] {u(), u()})) {
             while (c.moveToNext()) {
@@ -475,6 +475,23 @@ public final class Db extends SQLiteOpenHelper {
         return true;
     }
 
+    /**
+     * Terminou de ver: passou da porcentagem de Ajustes (padrão 91%) ou está nos últimos 90 s (créditos).
+     * Com a marcação automática desligada, vale só a regra dos créditos.
+     */
+    public static boolean isDone(Context c, long pos, long dur) {
+        if (dur <= 0) return false;
+        int pct = c == null ? 91 : Prefs.seenPct(c);
+        return pos >= dur - 90_000 || (pct > 0 && pos * 100 >= dur * pct);
+    }
+
+    /** A mesma regra de {@link #isDone} em SQL, para a tabela hist com o prefixo dado ("" ou "h."). */
+    private String done(String a) {
+        int pct = app == null ? 91 : Prefs.seenPct(app);
+        return "(" + a + "dur > 0 AND (" + a + "pos >= " + a + "dur - 90000"
+                + (pct > 0 ? " OR " + a + "pos * 100 >= " + a + "dur * " + pct : "") + "))";
+    }
+
     public void saveHistory(String skey, String kind, String name, String sub, String logo, String url, long pos, long dur) {
         ContentValues v = new ContentValues();
         v.put("usr", u());
@@ -491,6 +508,15 @@ public final class Db extends SQLiteOpenHelper {
         db.insertWithOnConflict("hist", null, v, SQLiteDatabase.CONFLICT_REPLACE);
         db.execSQL("DELETE FROM hist WHERE usr=? AND skey NOT IN (SELECT skey FROM hist WHERE usr=? ORDER BY ts DESC LIMIT 300)",
                 new Object[] {u(), u()});
+        // Já assistido automático: ao passar da porcentagem escolhida, fica marcado de vez (sobrevive à limpeza do histórico).
+        if ((VOD.equals(kind) || EPISODE.equals(kind)) && app != null && Prefs.seenPct(app) > 0
+                && dur > 0 && pos * 100 >= dur * Prefs.seenPct(app)) {
+            ContentValues sv = new ContentValues();
+            sv.put("usr", u());
+            sv.put("skey", skey);
+            sv.put("ts", System.currentTimeMillis());
+            db.insertWithOnConflict("seen", null, sv, SQLiteDatabase.CONFLICT_IGNORE);
+        }
         if (app != null && (VOD.equals(kind) || EPISODE.equals(kind))) {
             com.lumen.play.util.WatchNext.publish(app, u(), skey, EPISODE.equals(kind), name, sub, logo, pos, dur);
             com.lumen.play.util.ContinueProvider.changed(app);
@@ -518,7 +544,7 @@ public final class Db extends SQLiteOpenHelper {
         try (Cursor c = getReadableDatabase().rawQuery("SELECT pos, dur FROM hist WHERE usr=? AND skey=?", new String[] {u(), skey})) {
             if (!c.moveToFirst()) return 0;
             long pos = c.getLong(0), dur = c.getLong(1);
-            if (pos < 30_000 || (dur > 0 && pos > dur - 90_000)) return 0;
+            if (pos < 30_000 || isDone(app, pos, dur)) return 0;
             return pos;
         }
     }
@@ -527,7 +553,8 @@ public final class Db extends SQLiteOpenHelper {
     public List<Media> continueWatching(int limit) {
         List<Media> out = new ArrayList<>();
         try (Cursor c = getReadableDatabase().rawQuery("SELECT skey, kind, name, sub, logo, url, pos, dur FROM hist "
-                + "WHERE usr=? AND kind IN ('vod','episode') AND pos > 30000 AND (dur <= 0 OR pos < dur - 90000) "
+                + "WHERE usr=? AND kind IN ('vod','episode') AND pos > 30000 AND NOT " + done("") + " "
+                + "AND skey NOT IN (SELECT skey FROM seen WHERE usr=hist.usr) "
                 + (app != null && Prefs.locked(app) ? "AND skey NOT IN (SELECT i.skey FROM item i JOIN cat k ON k.kind=i.kind "
                         + "AND k.cid=i.cid AND k.adult=1) " : "")
                 + "ORDER BY ts DESC LIMIT " + limit, new String[] {u()})) {
@@ -559,7 +586,8 @@ public final class Db extends SQLiteOpenHelper {
         List<Object[]> out = new ArrayList<>();
         try (Cursor c = getReadableDatabase().rawQuery("SELECT h.skey, h.kind, h.name, h.sub, COALESCE(a.poster, h.logo), "
                 + "a.backdrop, h.pos, h.dur, h.ts FROM hist h LEFT JOIN art a ON a.skey=h.skey "
-                + "WHERE h.usr=? AND h.kind IN ('vod','episode') AND h.pos > 30000 AND (h.dur <= 0 OR h.pos < h.dur - 90000) "
+                + "WHERE h.usr=? AND h.kind IN ('vod','episode') AND h.pos > 30000 AND NOT " + done("h.") + " "
+                + "AND h.skey NOT IN (SELECT skey FROM seen WHERE usr=h.usr) "
                 + (app != null && Prefs.locked(app) ? "AND h.skey NOT IN (SELECT i.skey FROM item i JOIN cat k ON k.kind=i.kind "
                         + "AND k.cid=i.cid AND k.adult=1) " : "")
                 + "ORDER BY h.ts DESC LIMIT " + limit, new String[] {u()})) {
@@ -636,7 +664,7 @@ public final class Db extends SQLiteOpenHelper {
                 } else {
                     db.delete("seen", "usr=? AND skey=?", new String[] {u(), k});
                     // Desmarcar também zera o "terminou" do histórico, senão continuaria contando como visto.
-                    db.delete("hist", "usr=? AND skey=? AND dur > 0 AND pos >= dur - 90000", new String[] {u(), k});
+                    db.delete("hist", "usr=? AND skey=? AND " + done(""), new String[] {u(), k});
                 }
             }
             db.setTransactionSuccessful();
@@ -650,7 +678,7 @@ public final class Db extends SQLiteOpenHelper {
     public java.util.Set<String> seenOf(java.util.Collection<String> skeys) {
         java.util.Set<String> out = new java.util.HashSet<>();
         try (Cursor c = getReadableDatabase().rawQuery("SELECT skey FROM seen WHERE usr=? UNION "
-                + "SELECT skey FROM hist WHERE usr=? AND dur > 0 AND pos >= dur - 90000", new String[] {u(), u()})) {
+                + "SELECT skey FROM hist WHERE usr=? AND " + done(""), new String[] {u(), u()})) {
             while (c.moveToNext()) if (skeys.contains(c.getString(0))) out.add(c.getString(0));
         }
         return out;

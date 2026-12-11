@@ -49,6 +49,8 @@ public final class Prefs {
     public static int idleMinutes(Context c) { return sp(c).getInt("idle_min", 15); }
     /** Próximo episódio começa sozinho depois da contagem de 10 s. */
     public static boolean autoNext(Context c) { return sp(c).getInt("auto_next", 1) == 1; }
+    /** Porcentagem vista a partir da qual filme/episódio vira "Já assistido" sozinho (0 = desligado). Padrão 91. */
+    public static int seenPct(Context c) { return sp(c).getInt("seen_pct", 91); }
     /** Atualizar a lista sozinho de madrugada (por volta das 4h). */
     public static boolean nightly(Context c) { return sp(c).getInt("nightly", 1) == 1; }
 

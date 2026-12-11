@@ -29,7 +29,7 @@ public final class WatchNext {
     public static void publish(Context c, String usr, String skey, boolean episode, String title, String sub,
                                String poster, long pos, long dur) {
         if (Build.VERSION.SDK_INT < 26 || skey == null) return;
-        if (pos < 30_000 || (dur > 0 && pos > dur - 90_000)) {
+        if (pos < 30_000 || com.lumen.play.data.Db.isDone(c, pos, dur)) {
             remove(c, skey);
             return;
         }
