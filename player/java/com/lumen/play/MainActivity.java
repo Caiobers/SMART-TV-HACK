@@ -48,6 +48,8 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     /** Página sobreposta (série) por cima da aba atual. */
     private Screen overlay;
     private View overlayReturnFocus;
+    /** O "Quem está assistindo?" atual fecha o app no Voltar (aberto ao iniciar ou pelo Voltar no Início). */
+    private boolean whoExits;
     private static boolean syncing;
     private static String syncStatus = "";
 
@@ -91,7 +93,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         }
         handleIntent(getIntent());
         if (b == null && !WatchNext.ACTION_RESUME.equals(getIntent().getAction()) && !getIntent().getBooleanExtra("sameUser", false) && !getIntent().getBooleanExtra("configured", false)
-                && Users.askOnStart(this) && Store.configured(this)) chooseUser();
+                && Users.askOnStart(this) && Store.configured(this)) showWho(true);
     }
 
     @Override
@@ -111,7 +113,9 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
 
     /** "Quem está assistindo?" Trocar de pessoa recarrega favoritos, Minha Lista e Continuar Assistindo. */
     @Override
-    public void chooseUser() {
+    public void chooseUser() { showWho(false); }
+
+    private void showWho(boolean exitOnBack) {
         showOverlay(new WhoScreen(this, id -> {
             boolean changed = !id.equals(Users.active(this));
             Users.setActive(this, id);
@@ -119,6 +123,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
             if (changed) for (Screen s : screens) if (s != null) s.onCatalogChanged();
             hint("Olá, " + Users.name(this, id) + "!");
         }));
+        whoExits = exitOnBack;
     }
 
     @Override
@@ -377,14 +382,17 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
 
     private void showOverlay(Screen s) {
         closeOverlay();
-        overlayReturnFocus = getCurrentFocus();
+        overlayReturnFocus = root.findFocus();
         overlay = s;
         View v = overlay.view();
         root.addView(v, root.indexOfChild(hud), new FrameLayout.LayoutParams(-1, -1));
         v.setAlpha(0f);
         v.animate().alpha(1f).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
         nav.setVisibility(View.INVISIBLE);
-        v.post(() -> overlay.defaultFocus().requestFocus());
+        // Com uma janela aberta, as setas não podem chegar no que está por trás.
+        stage.setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        nav.setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        v.post(() -> { if (overlay != null) overlay.defaultFocus().requestFocus(); });
     }
 
     private boolean closeOverlay() {
@@ -392,6 +400,9 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         Screen o = overlay;
         root.removeView(overlay.view());
         overlay = null;
+        whoExits = false;
+        stage.setDescendantFocusability(android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        nav.setDescendantFocusability(android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS);
         o.onHide();
         // A tela de baixo relê o que pode ter mudado (Minha Lista, joinhas, categorias do Início).
         if (current != null && !(o instanceof PinScreen) && !(o instanceof WhoScreen)) current.onShow();
@@ -418,11 +429,15 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     public boolean onKeyUp(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK && event.isTracking() && !event.isCanceled()) {
             if (overlay != null) {
+                if (overlay instanceof WhoScreen && whoExits) {
+                    finish(); // 2º Voltar a partir do Início: volta para a tela inicial da TV
+                    return true;
+                }
                 if (!overlay.onBack()) closeOverlay();
                 return true;
             }
             if (current != null && current.onBack()) return true;
-            View f = getCurrentFocus();
+            View f = root.findFocus();
             boolean onNav = f != null && isDescendant(nav, f);
             if (nav.selected() != NavBar.HOME) {
                 goHome();
@@ -432,10 +447,33 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
                 nav.tab(NavBar.HOME).requestFocus();
                 return true;
             }
-            finish();
+            // Voltar na barra do Início: no máximo até "Quem está assistindo?"; mais um Voltar sai do app.
+            if (Store.configured(this)) showWho(true);
+            else finish();
             return true;
         }
         return super.onKeyUp(keyCode, event);
+    }
+
+    /** ↑ saindo do conteúdo para a barra: cai na aba da tela atual, não na aba que estiver logo acima. */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        if (e.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP && e.getAction() == KeyEvent.ACTION_DOWN && overlay == null) {
+            View f = root.findFocus();
+            if (f != null && !isDescendant(nav, f)) {
+                View next = f.focusSearch(View.FOCUS_UP);
+                if (next != null && isDescendant(nav, next)) {
+                    View tab = nav.tab(nav.selected());
+                    if (tab.isFocusable()) {
+                        // Deixa a tela tratar o ↑ primeiro (ex.: lista que ainda rola); se ninguém tratar, vai para a aba.
+                        if (f.dispatchKeyEvent(e)) return true;
+                        tab.requestFocus();
+                        return true;
+                    }
+                }
+            }
+        }
+        return super.dispatchKeyEvent(e);
     }
 
     private static boolean isDescendant(View parent, View v) {

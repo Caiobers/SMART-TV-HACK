@@ -39,8 +39,9 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * TV ao Vivo (estrutura IPTV Plus): categorias à esquerda, canais no centro (lista virtualizada
- * direto do SQLite) e, à direita, o canal selecionado com programa atual, próximo e progresso.
+ * TV ao Vivo: à esquerda, o painel grande com a prévia do canal, programa atual, próximo e progresso;
+ * à direita, categorias e canais em colunas estreitas (lista virtualizada direto do SQLite).
+ * Na categoria: OK ou → entra nos canais dela. Nos canais: ← volta para a categoria.
  * OK assiste; segurar OK ou Menu favorita.
  */
 public final class LiveScreen implements Screen {
@@ -83,14 +84,12 @@ public final class LiveScreen implements Screen {
         cats = list();
         cats.setAdapter(catAdapter);
         catSearch = new CatSearch(c, cats, this::showCats);
-        body.addView(CatSearch.column(c, catSearch, cats), new LinearLayout.LayoutParams(Theme.dp(230), -1));
+        View catCol = CatSearch.column(c, catSearch, cats);
         // canais
         chanAdapter = new ChanAdapter();
         chans = list();
         chans.setAdapter(chanAdapter);
-        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, -1, 1f);
-        cl.leftMargin = Theme.dp(16);
-        body.addView(column(chans), cl);
+        View chanCol = column(chans);
         // painel do canal
         LinearLayout info = new LinearLayout(c);
         info.setOrientation(LinearLayout.VERTICAL);
@@ -113,7 +112,15 @@ public final class LiveScreen implements Screen {
         cover.addView(infoLogo, ll);
         logoBox.addView(cover, new FrameLayout.LayoutParams(-1, -1));
         preview = new LivePreview(c, video, cover);
-        info.addView(logoBox, new LinearLayout.LayoutParams(-1, Theme.dp(140)));
+        info.addView(logoBox, new LinearLayout.LayoutParams(-1, Theme.dp(220)));
+        // Prévia sempre em 16:9, do tamanho que o painel tiver.
+        logoBox.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            int want = Math.round((r - l) * 9f / 16f);
+            if (want > 0 && Math.abs(v.getLayoutParams().height - want) > 2) {
+                v.getLayoutParams().height = want;
+                v.post(v::requestLayout);
+            }
+        });
         infoNum = Theme.text(c, "", Theme.T_CAPTION, Theme.TEXT3, Theme.SEMI);
         info.addView(infoNum, lp(18));
         infoName = Theme.text(c, "", Theme.T_TITLE + 1, Theme.TEXT, Theme.BOLD);
@@ -125,7 +132,7 @@ public final class LiveScreen implements Screen {
         favBtn.setPadding(Theme.dp(18), Theme.dp(10), Theme.dp(18), Theme.dp(10));
         favBtn.setOnClickListener(v -> toggleFav(chans.getSelectedItemPosition()));
         favBtn.setOnKeyListener((v, code, e) -> {
-            if (code == KeyEvent.KEYCODE_DPAD_LEFT && e.getAction() == KeyEvent.ACTION_DOWN) {
+            if (code == KeyEvent.KEYCODE_DPAD_RIGHT && e.getAction() == KeyEvent.ACTION_DOWN) {
                 chans.requestFocus();
                 return true;
             }
@@ -161,9 +168,14 @@ public final class LiveScreen implements Screen {
         View spacer = new View(c);
         info.addView(spacer, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-        LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(Theme.dp(300), -1);
-        il.leftMargin = Theme.dp(16);
-        body.addView(info, il);
+        // Painel com a prévia à esquerda (maior); categorias e canais em colunas estreitas à direita.
+        body.addView(info, new LinearLayout.LayoutParams(0, -1, 1f));
+        LinearLayout.LayoutParams kl = new LinearLayout.LayoutParams(Theme.dp(190), -1);
+        kl.leftMargin = Theme.dp(16);
+        body.addView(catCol, kl);
+        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(Theme.dp(320), -1);
+        cl.leftMargin = Theme.dp(12);
+        body.addView(chanCol, cl);
 
         // estado vazio (sem lista / baixando)
         empty = new FrameLayout(c);
@@ -207,6 +219,17 @@ public final class LiveScreen implements Screen {
             return true;
         });
         cats.setOnKeyListener((v, code, e) -> {
+            if (code == KeyEvent.KEYCODE_DPAD_RIGHT && e.getAction() == KeyEvent.ACTION_DOWN) {
+                // → na categoria marcada: abre os canais dela e entra na lista.
+                int pos = cats.getSelectedItemPosition();
+                if (pos >= 0) {
+                    pendingCat = pos;
+                    cats.removeCallbacks(applyCat);
+                    applyCat.run();
+                }
+                chans.requestFocus();
+                return true;
+            }
             if (code == KeyEvent.KEYCODE_MENU && e.getAction() == KeyEvent.ACTION_UP) {
                 toggleCat(cats.getSelectedItemPosition());
                 return true;
@@ -237,6 +260,13 @@ public final class LiveScreen implements Screen {
             return true;
         });
         chans.setOnKeyListener((v, code, e) -> {
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT && e.getAction() == KeyEvent.ACTION_DOWN) {
+                // ← volta para as categorias, na categoria que está aberta.
+                for (int i = 0; i < catAdapter.getCount(); i++) if (catAdapter.cid(i).equals(currentCid)) cats.setSelection(i);
+                cats.requestFocus();
+                return true;
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_RIGHT && e.getAction() == KeyEvent.ACTION_DOWN) return true;
             if (code == KeyEvent.KEYCODE_MENU && e.getAction() == KeyEvent.ACTION_UP) {
                 toggleFav(chans.getSelectedItemPosition());
                 return true;

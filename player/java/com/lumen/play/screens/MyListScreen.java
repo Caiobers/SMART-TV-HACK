@@ -158,12 +158,16 @@ public final class MyListScreen implements Screen {
                 continue;
             }
             slot.card.setOnLongClickListener(v -> {
-                Bg.run(() -> {
-                    if (wide) Db.get(c).removeHistory(m.skey);
-                    else Db.get(c).toggleFav(m.skey, key.equals("ser") ? Db.SERIES : Db.VOD);
-                    Bg.ui(this::reload);
-                });
-                host.hint(wide ? "Removido de Continuar Assistindo" : "Removido da Minha Lista");
+                String q = wide ? "Deseja remover " + m.title + " do Continuar Assistindo?"
+                        : "Deseja remover " + m.title + " da sua lista?";
+                host.openPopup(new ConfirmScreen(c, host, q, "Remover", () -> {
+                    Bg.run(() -> {
+                        if (wide) Db.get(c).removeHistory(m.skey);
+                        else Db.get(c).toggleFav(m.skey, key.equals("ser") ? Db.SERIES : Db.VOD);
+                        Bg.ui(this::reload);
+                    });
+                    host.hint(wide ? "Removido de Continuar Assistindo" : "Removido da Minha Lista");
+                }));
                 return true;
             });
             s.add(slot);

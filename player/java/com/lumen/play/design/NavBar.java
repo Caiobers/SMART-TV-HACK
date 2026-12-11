@@ -1,27 +1,21 @@
 package com.lumen.play.design;
 
 import android.animation.ValueAnimator;
-import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
-import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.Locale;
 
 /**
- * Barra de abas flutuante (tvOS): pílula de vidro centralizada com as abas e o relógio à direita.
+ * Barra de abas flutuante (tvOS): pílula de vidro centralizada com as abas (sem relógio: a TV já mostra).
  * A aba ativa tem vidro claro; a aba em foco vira branca com texto escuro.
  * Trocar o foco de aba troca a tela (como no Apple TV), com um pequeno atraso para não piscar.
  */
@@ -32,17 +26,10 @@ public final class NavBar extends FrameLayout {
     public static final int SEARCH = 0, HOME = 1, MYLIST = 2, MOVIES = 3, SERIES = 4, LIVE = 5, SETTINGS = 6;
 
     private final Tab[] tabs = new Tab[TABS.length];
-    private final TextView clock;
-    private final SimpleDateFormat fmt = new SimpleDateFormat("HH:mm", new Locale("pt", "BR"));
     private int selected = HOME;
     private Listener listener;
     private final Runnable commit = () -> { if (listener != null) listener.onTab(selected); };
     private boolean hidden;
-
-    private final BroadcastReceiver tick = new BroadcastReceiver() {
-        @Override
-        public void onReceive(Context c, Intent i) { updateClock(); }
-    };
 
     public NavBar(Context c) {
         super(c);
@@ -67,11 +54,6 @@ public final class NavBar extends FrameLayout {
         }
         addView(pill, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL | Gravity.TOP));
 
-        clock = Theme.text(c, "", Theme.T_HEADLINE, Theme.TEXT, Theme.SEMI);
-        clock.setPadding(Theme.dp(16), Theme.dp(11), Theme.dp(16), Theme.dp(11));
-        clock.setBackground(Theme.glass(0x8C16161B, 0x24FFFFFF, Theme.R_PILL));
-        addView(clock, new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.TOP));
-        updateClock();
         tabs[HOME].setSelectedTab(true);
     }
 
@@ -98,29 +80,6 @@ public final class NavBar extends FrameLayout {
         animate().translationY(h ? -Theme.dp(90) : 0).alpha(h ? 0f : 1f)
                 .setDuration(Theme.DUR + 80).setInterpolator(Theme.OUT).start();
         for (Tab t : tabs) t.setFocusable(!h);
-    }
-
-    private void updateClock() { clock.setText(fmt.format(new Date())); }
-
-    @Override
-    protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
-        IntentFilter f = new IntentFilter(Intent.ACTION_TIME_TICK);
-        f.addAction(Intent.ACTION_TIME_CHANGED);
-        f.addAction(Intent.ACTION_TIMEZONE_CHANGED);
-        if (Build.VERSION.SDK_INT >= 33) getContext().registerReceiver(tick, f, 2 /* RECEIVER_EXPORTED */);
-        else getContext().registerReceiver(tick, f);
-        updateClock();
-    }
-
-    @Override
-    protected void onDetachedFromWindow() {
-        super.onDetachedFromWindow();
-        try {
-            getContext().unregisterReceiver(tick);
-        } catch (IllegalArgumentException ignored) {
-            // já removido
-        }
     }
 
     /** Lupa desenhada à mão (sem ícones/fontes extras no APK). */
