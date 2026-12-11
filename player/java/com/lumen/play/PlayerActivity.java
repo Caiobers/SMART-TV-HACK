@@ -476,7 +476,7 @@ public final class PlayerActivity extends Activity {
 
     private void bindInfo(Media m) {
         keysHint.setText(liveMode ? "OK  Favoritar, áudio e legendas      ↑ ↓  Trocar canal      ←  Lista      →  Canal anterior"
-                : "↓  Áudio e legendas      OK  Pausar      ← →  Voltar / avançar");
+                : "↑  Progresso      ↓  Áudio e legendas      OK  Pausar      ← →  Voltar / avançar");
         liveTag.setVisibility(liveMode ? View.VISIBLE : View.GONE);
         infoNum.setText(liveMode && m.number > 0 ? "Canal " + m.number : "");
         infoTitle.setText(m.title);
@@ -1019,13 +1019,28 @@ public final class PlayerActivity extends Activity {
         return h > 0 ? String.format(Locale.ROOT, "%d:%02d:%02d", h, m, ss) : String.format(Locale.ROOT, "%d:%02d", m, ss);
     }
 
+    /** Barra de progresso fixa (↑ nos filmes/episódios): não some sozinha até apertar ↑ de novo ou Voltar. */
+    private boolean infoPinned;
+
+    private void toggleProgress() {
+        if (infoPinned && infoVisible()) {
+            infoPinned = false;
+            hideInfo();
+        } else {
+            infoPinned = true;
+            showInfo();
+        }
+    }
+
     private void showInfo() {
         infoBar.animate().alpha(1f).translationY(0).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
         infoBar.removeCallbacks(hideInfoTask);
-        infoBar.postDelayed(hideInfoTask, HIDE_MS);
+        if (!infoPinned) infoBar.postDelayed(hideInfoTask, HIDE_MS);
     }
 
     private void hideInfo() {
+        infoPinned = false;
+        infoBar.removeCallbacks(hideInfoTask);
         infoBar.animate().alpha(0f).translationY(Theme.dp(16)).setDuration(Theme.DUR + 80).setInterpolator(Theme.OUT).start();
     }
 
@@ -1084,7 +1099,11 @@ public final class PlayerActivity extends Activity {
             case KeyEvent.KEYCODE_CHANNEL_UP:
                 if (liveMode) {
                     if (e.getRepeatCount() == 0) zap(code == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1);
-                } else showInfo();
+                } else if (e.getRepeatCount() == 0) {
+                    // Filmes/episódios: ↑ só mostra o progresso (fica fixo); ↑ de novo esconde.
+                    if (code == KeyEvent.KEYCODE_DPAD_UP) toggleProgress();
+                    else showInfo();
+                }
                 return true;
             case KeyEvent.KEYCODE_DPAD_DOWN:
             case KeyEvent.KEYCODE_CHANNEL_DOWN:
