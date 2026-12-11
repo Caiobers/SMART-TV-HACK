@@ -245,12 +245,10 @@ public final class LiveScreen implements Screen {
         // Voltando dos canais: o seletor cai na categoria aberta, não na que está na mesma altura.
         cats.setOnFocusChangeListener((v, f) -> {
             if (!f) return;
-            for (int i = 0; i < catAdapter.getCount(); i++) {
-                if (catAdapter.cid(i).equals(currentCid)) {
-                    if (cats.getSelectedItemPosition() != i) cats.setSelection(i);
-                    break;
-                }
-            }
+            // A ListView escolhe a linha pela altura de onde o foco veio depois deste aviso: corrige agora e de novo
+            // logo em seguida, para valer a categoria aberta.
+            selectCurrentCat();
+            cats.post(this::selectCurrentCat);
         });
         cats.setOnItemLongClickListener((p, v, pos, id) -> {
             catMenu(pos);
@@ -365,6 +363,16 @@ public final class LiveScreen implements Screen {
     }
 
     /** Segurar OK numa categoria: fixar no Início ou ocultar. */
+    private void selectCurrentCat() {
+        if (!cats.hasFocus()) return;
+        for (int i = 0; i < catAdapter.getCount(); i++) {
+            if (catAdapter.cid(i).equals(currentCid)) {
+                if (cats.getSelectedItemPosition() != i) cats.setSelection(i);
+                return;
+            }
+        }
+    }
+
     private void catMenu(int pos) {
         if (pos < 0 || pos >= catAdapter.getCount()) return;
         String cid = catAdapter.cid(pos);

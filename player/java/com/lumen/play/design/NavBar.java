@@ -73,6 +73,33 @@ public final class NavBar extends FrameLayout {
         addView(gear, new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.TOP));
 
         tabs[HOME].setSelectedTab(true);
+        tabs[SETTINGS].setFocusable(false); // só a partir da barra (ver focusWatch)
+    }
+
+    /**
+     * Ajustes só se alcança andando pela barra (→ a partir da última aba): fora dela a engrenagem não pega foco,
+     * então sair dos títulos ou da busca nunca cai direto nela.
+     */
+    private final android.view.ViewTreeObserver.OnGlobalFocusChangeListener focusWatch = (o, n) -> {
+        boolean inBar = n != null && n != this && isAncestorOf(n);
+        tabs[SETTINGS].setFocusable(inBar && !hidden);
+    };
+
+    private boolean isAncestorOf(View v) {
+        for (android.view.ViewParent p = v.getParent(); p != null; p = p.getParent()) if (p == this) return true;
+        return false;
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        getViewTreeObserver().addOnGlobalFocusChangeListener(focusWatch);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        getViewTreeObserver().removeOnGlobalFocusChangeListener(focusWatch);
+        super.onDetachedFromWindow();
     }
 
     public void setListener(Listener l) { listener = l; }
@@ -97,7 +124,7 @@ public final class NavBar extends FrameLayout {
         hidden = h;
         animate().translationY(h ? -Theme.dp(90) : 0).alpha(h ? 0f : 1f)
                 .setDuration(Theme.DUR + 80).setInterpolator(Theme.OUT).start();
-        for (Tab t : tabs) t.setFocusable(!h && t.index != SEARCH);
+        for (Tab t : tabs) t.setFocusable(!h && t.index != SEARCH && (t.index != SETTINGS || isAncestorOf(findFocus() == null ? this : findFocus())));
     }
 
     /** Lupa desenhada à mão (sem ícones/fontes extras no APK). */

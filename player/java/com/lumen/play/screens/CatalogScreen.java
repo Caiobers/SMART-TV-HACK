@@ -192,12 +192,10 @@ public final class CatalogScreen implements Screen {
         // Voltando dos títulos (←): o seletor cai na categoria aberta, não na que está na mesma altura do título.
         cats.setOnFocusChangeListener((v, f) -> {
             if (!f) return;
-            for (int i = 0; i < catAdapter.getCount(); i++) {
-                if (catAdapter.cid(i).equals(currentCid)) {
-                    if (cats.getSelectedItemPosition() != i) cats.setSelection(i);
-                    break;
-                }
-            }
+            // A ListView escolhe a linha pela altura de onde o foco veio depois deste aviso: corrige agora e de novo
+            // logo em seguida, para valer a categoria aberta.
+            selectCurrentCat();
+            cats.post(this::selectCurrentCat);
         });
         cats.setOnItemLongClickListener((p, v, pos, id) -> {
             catMenu(pos);
@@ -223,6 +221,15 @@ public final class CatalogScreen implements Screen {
             public void onNothingSelected(AdapterView<?> p) { activate(null); }
         });
         grid.setOnFocusChangeListener((v, f) -> activate(f ? grid.getSelectedView() : null));
+        // ← na 1ª coluna: volta direto para a categoria aberta (sem a ListView escolher pela altura do título).
+        grid.setOnKeyListener((v, code, e) -> {
+            if (code != KeyEvent.KEYCODE_DPAD_LEFT || e.getAction() != KeyEvent.ACTION_DOWN) return false;
+            int cols = Math.max(1, grid.getNumColumns());
+            if (grid.getSelectedItemPosition() % cols != 0) return false;
+            for (int i = 0; i < catAdapter.getCount(); i++) if (catAdapter.cid(i).equals(currentCid)) cats.setSelection(i);
+            cats.requestFocus();
+            return true;
+        });
         grid.setOnScrollListener(new AbsListView.OnScrollListener() {
             @Override
             public void onScrollStateChanged(AbsListView v, int s) {}
@@ -312,6 +319,16 @@ public final class CatalogScreen implements Screen {
     }
 
     /** Segurar OK numa categoria: fixar no Início ou ocultar. */
+    private void selectCurrentCat() {
+        if (!cats.hasFocus()) return;
+        for (int i = 0; i < catAdapter.getCount(); i++) {
+            if (catAdapter.cid(i).equals(currentCid)) {
+                if (cats.getSelectedItemPosition() != i) cats.setSelection(i);
+                return;
+            }
+        }
+    }
+
     private void catMenu(int pos) {
         if (pos < 0 || pos >= catAdapter.getCount()) return;
         String cid = catAdapter.cid(pos);
