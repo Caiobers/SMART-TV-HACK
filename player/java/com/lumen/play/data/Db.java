@@ -358,6 +358,16 @@ public final class Db extends SQLiteOpenHelper {
         return n.toString();
     }
 
+    /** Marca as capas da Minha Lista para buscar de novo (Ajustes e atualização da madrugada). Devolve quantos. */
+    public int staleMyListArt() {
+        SQLiteDatabase db = getWritableDatabase();
+        db.execSQL("UPDATE art SET ts=0 WHERE skey IN (SELECT skey FROM fav)");
+        try (Cursor c = db.rawQuery("SELECT COUNT(DISTINCT f.skey) FROM fav f JOIN item i ON i.skey=f.skey "
+                + "WHERE i.kind IN ('vod','series')", null)) {
+            return c.moveToFirst() ? c.getInt(0) : 0;
+        }
+    }
+
     public void putArt(String skey, String poster, String backdrop) {
         ContentValues v = new ContentValues();
         v.put("skey", skey);

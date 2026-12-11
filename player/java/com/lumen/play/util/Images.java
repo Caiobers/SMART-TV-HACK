@@ -38,20 +38,26 @@ public final class Images {
     public static void clearMemory() { MEM.evictAll(); }
 
     /** Carrega na ImageView (some se a URL for nula/ruim, deixando a arte de fundo do card). */
-    public static void load(ImageView iv, String url, int w, int h) {
+    public static void load(ImageView iv, String url, int w, int h) { load(iv, url, w, h, false); }
+
+    /**
+     * hq = baixa o maior tamanho do TMDB (original) e decodifica no tamanho do card: para poucos itens (Minha Lista),
+     * a capa fica mais nítida sem gastar mais memória que um card comum.
+     */
+    public static void load(ImageView iv, String url, int w, int h, boolean hq) {
         iv.setTag(url);
         if (url == null || url.isEmpty()) {
             iv.setImageDrawable(null);
             return;
         }
-        Bitmap hit = MEM.get(key(url, w, h));
+        Bitmap hit = MEM.get(key(source(url, w, h, hq), w, h));
         if (hit != null) {
             iv.setImageBitmap(hit);
             iv.setAlpha(1f);
             return;
         }
         iv.setImageDrawable(null);
-        get(iv.getContext(), url, w, h, b -> {
+        get(iv.getContext(), url, w, h, hq, b -> {
             if (b != null && url.equals(iv.getTag())) {
                 iv.setImageBitmap(b);
                 iv.setAlpha(0f);
@@ -119,8 +125,16 @@ public final class Images {
     }
 
     /** Busca em segundo plano e entrega na thread principal (null se falhar). */
-    public static void get(Context ctx, String src, int w, int h, Callback cb) {
-        final String url = sharper(src, w, h);
+    /** Link que será baixado para este pedido (o mesmo usado como chave do cache). */
+    static String source(String src, int w, int h, boolean hq) {
+        if (!hq) return sharper(src, w, h);
+        return w > h ? sharper(src, FULL, FULL * h / Math.max(1, w)) : sharper(src, FULL, FULL * 3 / 2);
+    }
+
+    public static void get(Context ctx, String src, int w, int h, Callback cb) { get(ctx, src, w, h, false, cb); }
+
+    public static void get(Context ctx, String src, int w, int h, boolean hq, Callback cb) {
+        final String url = source(src, w, h, hq);
         if (w >= FULL) { // tamanho real: largura da tela
             int sw = ctx.getResources().getDisplayMetrics().widthPixels;
             h = h * sw / w;
@@ -156,9 +170,11 @@ public final class Images {
     }
 
     /** Baixa para o disco sem decodificar (Minha Lista: já fica pronta antes de aparecer). */
-    public static void prefetch(Context ctx, String src, int w, int h) {
+    public static void prefetch(Context ctx, String src, int w, int h) { prefetch(ctx, src, w, h, false); }
+
+    public static void prefetch(Context ctx, String src, int w, int h, boolean hq) {
         if (src == null || src.isEmpty()) return;
-        final String url = sharper(src, w, h);
+        final String url = source(src, w, h, hq);
         final Context app = ctx.getApplicationContext();
         Bg.net(() -> {
             try {

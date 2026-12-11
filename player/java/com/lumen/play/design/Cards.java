@@ -36,11 +36,14 @@ public final class Cards {
 
     // ---------- pôster 2:3 (filmes e séries) ----------
 
-    public static Slot poster(Context c, Media m) {
+    public static Slot poster(Context c, Media m) { return poster(c, m, false); }
+
+    /** hq: capa no maior tamanho do TMDB (Minha Lista). */
+    public static Slot poster(Context c, Media m, boolean hq) {
         FocusCard card = new FocusCard(c, Theme.R_POSTER);
         card.focusScale = Theme.SCALE_POSTER;
         card.setContentDescription(m.title);
-        card.setArt(art(c, card, new Art(Art.POSTER, m.seed, m.title), m.poster, POSTER_W, POSTER_H, true));
+        card.setArt(art(c, card, new Art(Art.POSTER, m.seed, m.title), m.poster, POSTER_W, POSTER_H, true, hq));
         if (m.myRate != 0) {
             // Selo da avaliação da pessoa (joinha) no canto do pôster.
             android.widget.TextView b = new android.widget.TextView(c);
@@ -227,13 +230,17 @@ public final class Cards {
      * se houver, entra por cima com fade quando termina de baixar.
      */
     public static View art(Context c, FrameLayout card, Art placeholder, String url, int wDp, int hDp, boolean crop) {
+        return art(c, card, placeholder, url, wDp, hDp, crop, false);
+    }
+
+    public static View art(Context c, FrameLayout card, Art placeholder, String url, int wDp, int hDp, boolean crop, boolean hq) {
         FrameLayout layer = new FrameLayout(c);
         layer.setBackground(placeholder);
         if (url != null && !url.isEmpty()) {
             ImageView iv = new ImageView(c);
             iv.setScaleType(crop ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
             layer.addView(iv, new FrameLayout.LayoutParams(-1, -1));
-            Images.load(iv, url, Theme.dp(wDp), Theme.dp(hDp));
+            Images.load(iv, url, Theme.dp(wDp), Theme.dp(hDp), hq);
         }
         card.addView(layer, 0, new FrameLayout.LayoutParams(-1, -1));
         return layer;

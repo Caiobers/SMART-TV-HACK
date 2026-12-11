@@ -212,6 +212,8 @@ public final class SettingsScreen implements Screen {
 
     // ---------- conta ----------
 
+    private boolean artsRunning;
+
     private void buildAccount() {
         accountPanel = panel("Sua lista", "Conta conectada");
         accountText = Theme.text(c, "", Theme.T_BODY, Theme.TEXT2, Theme.REG);
@@ -226,6 +228,27 @@ public final class SettingsScreen implements Screen {
         addButton(r, change);
         accountPanel.addView(r, lp(-2, 20));
         refresh.setOnClickListener(v -> host.sync());
+        // Só as capas da Minha Lista: rápido, sem baixar a lista inteira.
+        GlassButton arts = new GlassButton(c, "Atualizar capas da Minha Lista");
+        LinearLayout r2 = row();
+        addButton(r2, arts);
+        accountPanel.addView(r2, lp(-2, 10));
+        arts.setOnClickListener(v -> {
+            if (artsRunning) return;
+            artsRunning = true;
+            arts.setText("Atualizando capas…");
+            Bg.net(() -> {
+                int[] res = com.lumen.play.data.Sync.refreshMyListArt(c);
+                com.lumen.play.util.Images.clearMemory();
+                Bg.ui(() -> {
+                    artsRunning = false;
+                    arts.setText("Atualizar capas da Minha Lista");
+                    host.hint(res[0] == 0 ? "A Minha Lista está vazia (ou a lista não é Xtream)."
+                            : res[1] + " de " + res[0] + " capas atualizadas em alta.");
+                    host.refreshAll();
+                });
+            });
+        });
         change.setOnClickListener(v -> {
             formPanel.setVisibility(View.VISIBLE);
             (xtreamMode ? server : m3u).requestFocus();

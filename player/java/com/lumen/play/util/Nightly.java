@@ -20,7 +20,7 @@ import java.util.Calendar;
 /**
  * Atualiza a lista sozinho de madrugada (por volta das 4h): um alarme diário acorda o {@link Receiver}, que pede ao
  * sistema um {@link Job} com rede; o job baixa catálogo e guia em segundo plano, sem abrir nada na tela.
- * Se a TV estiver desligada da tomada nessa hora, o app já atualiza ao abrir quando a lista está velha.
+ * Também renova as capas da Minha Lista. Se a TV estiver desligada da tomada nessa hora, o app já atualiza ao abrir quando a lista está velha.
  */
 public final class Nightly {
     private Nightly() {}
@@ -73,6 +73,7 @@ public final class Nightly {
                 try {
                     Sync.run(c, msg -> {});
                     Sync.guide(c, msg -> {});
+                    Sync.refreshMyListArt(c); // capas da Minha Lista sempre com o link mais novo, em alta
                 } catch (Exception e) {
                     retry = true; // sem rede/servidor fora: o sistema tenta de novo mais tarde
                 }

@@ -333,12 +333,32 @@ public final class Sync {
             db.putArt(it[0], poster, backdrop);
             if (poster != null) any = true;
             // Deixa no disco já no tamanho dos cards (capa e card largo), sem esperar aparecer na tela.
+            // Minha Lista usa a capa no maior tamanho do TMDB (hq); a fileira comum, um passo acima do card.
             com.lumen.play.util.Images.prefetch(c, poster, com.lumen.play.design.Theme.dp(com.lumen.play.design.Cards.POSTER_W),
-                    com.lumen.play.design.Theme.dp(com.lumen.play.design.Cards.POSTER_H));
+                    com.lumen.play.design.Theme.dp(com.lumen.play.design.Cards.POSTER_H), true);
             com.lumen.play.util.Images.prefetch(c, backdrop, com.lumen.play.design.Theme.dp(com.lumen.play.design.Cards.WIDE_W),
                     com.lumen.play.design.Theme.dp(com.lumen.play.design.Cards.WIDE_H));
         }
         return any;
+    }
+
+    /**
+     * Rotina "só capas da Minha Lista": busca de novo capa e fundo de todos os itens salvos (de todas as pessoas)
+     * e deixa as imagens em alta já baixadas. Devolve {itens, atualizados}.
+     */
+    public static int[] refreshMyListArt(Context c) {
+        if (!Store.XTREAM.equals(Store.type(c))) return new int[] {0, 0};
+        Db db = Db.get(c);
+        int total = db.staleMyListArt(), done = 0;
+        for (int round = 0; round < 20; round++) {
+            int before = db.needArt(1000).size();
+            if (before == 0) break;
+            fillArt(c, 25);
+            int after = db.needArt(1000).size();
+            done += Math.max(0, before - after);
+            if (after >= before) break; // sem rede/servidor: para e tenta na próxima vez
+        }
+        return new int[] {total, done};
     }
 
     /** Completa um filme com sinopse, gênero, ano, duração e arte larga (get_vod_info). */

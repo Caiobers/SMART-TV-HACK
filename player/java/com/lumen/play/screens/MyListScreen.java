@@ -146,7 +146,8 @@ public final class MyListScreen implements Screen {
         boolean wide = key.equals("cw");
         Shelf s = new Shelf(c, name + "  ·  " + items.size());
         for (Media m : items) {
-            Cards.Slot slot = wide ? Cards.wide(c, m) : Cards.poster(c, m);
+            // Minha Lista: poucos itens, capa no maior tamanho do TMDB.
+            Cards.Slot slot = wide ? Cards.wide(c, m) : Cards.poster(c, m, true);
             slot.card.setOnClickListener(v -> {
                 if (wide) host.playVod(m);
                 else if (m.kind == Media.SERIES) host.openSeries(m);
