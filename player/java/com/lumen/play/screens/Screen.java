@@ -49,6 +49,8 @@ public interface Screen {
         void refreshAll();
         /** Abre Filmes ou Séries já numa categoria (null = todos). */
         void openCatalog(String kind, String cid);
+        /** Busca por voz (microfone do controle ou botão de microfone). */
+        void voiceSearch();
     }
 
     View view();
@@ -68,6 +70,9 @@ public interface Screen {
 
     /** O catálogo mudou (sincronização terminou ou lista trocada). */
     default void onCatalogChanged() {}
+
+    /** Texto falado na busca por voz. true = a tela usou (busca dentro dela); false = vai para a busca geral. */
+    default boolean onVoice(String text) { return false; }
 
     /** O guia de programação (XMLTV) foi atualizado. */
     default void onGuideChanged() {}

@@ -46,6 +46,7 @@ public final class SeriesScreen implements Screen {
     private GlassButton firstSeason;
     private final Actions actions;
     private final List<Media> allEps = new ArrayList<>();
+    private final java.util.Set<String> seen = new java.util.HashSet<>();
 
     public SeriesScreen(Context ctx, Host host, Media s) {
         this.c = ctx;
@@ -140,22 +141,65 @@ public final class SeriesScreen implements Screen {
         body.addView(right, rl);
 
         list.setOnItemClickListener((p, v, pos, id) -> playEpisode(adapter.get(pos)));
+        // Segurar OK num episódio: marcar como assistido (ele ou a temporada inteira).
+        list.setOnItemLongClickListener((p, v, pos, id) -> {
+            episodeMenu(adapter.get(pos));
+            return true;
+        });
 
         load();
     }
 
-    /** O último episódio começado (para continuar); senão o primeiro da série. */
+    /** O último episódio começado e não terminado; senão o seguinte ao último visto; senão o primeiro. */
     private Media nextEpisode() {
         if (allEps.isEmpty()) return null;
         int last = -1;
-        for (int i = 0; i < allEps.size(); i++) if (progress.containsKey(allEps.get(i).skey)) last = i;
-        return allEps.get(Math.max(0, last));
+        for (int i = 0; i < allEps.size(); i++) {
+            String k = allEps.get(i).skey;
+            if (progress.containsKey(k) || seen.contains(k)) last = i;
+        }
+        if (last < 0) return allEps.get(0);
+        Media e = allEps.get(last);
+        if (!seen.contains(e.skey)) return e;
+        return last + 1 < allEps.size() ? allEps.get(last + 1) : e;
+    }
+
+    private void episodeMenu(Media e) {
+        boolean on = seen.contains(e.skey);
+        List<String> season = new ArrayList<>();
+        List<Media> sl = bySeason.get(e.year);
+        if (sl != null) for (Media x : sl) season.add(x.skey);
+        boolean allSeen = seen.containsAll(season);
+        host.openPopup(new OptionsScreen(c, host, "E" + e.number + "  ·  " + e.title, "Temporada " + e.year,
+                new String[] {on ? "Marcar como não assistido" : "Marcar como assistido",
+                        allSeen ? "Desmarcar a temporada " + e.year : "Marcar a temporada " + e.year + " como assistida"},
+                new Runnable[] {
+                    () -> markSeen(java.util.Collections.singletonList(e.skey), !on),
+                    () -> markSeen(season, !allSeen)
+                }));
+    }
+
+    private void markSeen(List<String> keys, boolean on) {
+        Bg.run(() -> {
+            Db.get(c).setSeen(keys, on);
+            Bg.ui(() -> {
+                if (on) seen.addAll(keys);
+                else {
+                    seen.removeAll(keys);
+                    for (String k : keys) progress.remove(k);
+                }
+                adapter.notifyDataSetChanged();
+                updatePlayLabel();
+                host.hint(on ? "Marcado como assistido" : "Desmarcado");
+                host.refreshAll();
+            });
+        });
     }
 
     private void updatePlayLabel() {
         Media e = nextEpisode();
         if (e == null) return;
-        boolean started = progress.containsKey(e.skey);
+        boolean started = progress.containsKey(e.skey) && !seen.contains(e.skey);
         actions.setPlayLabel((started ? "Continuar " : "Assistir ") + (e.subtitle == null ? "" : e.subtitle.replace(" · ", "")));
     }
 
@@ -166,6 +210,7 @@ public final class SeriesScreen implements Screen {
         play.url = e.url;
         play.subtitle = e.subtitle + "  " + e.title;
         play.poster = e.poster != null ? e.poster : series.poster;
+        play.parent = series.sid; // o player busca o próximo episódio desta série
         host.playVod(play);
     }
 
@@ -187,14 +232,18 @@ public final class SeriesScreen implements Screen {
             }
             Db db = Db.get(c);
             Map<String, Long> prog = new java.util.HashMap<>();
+            List<String> keys = new ArrayList<>();
             for (Media e : eps) {
+                keys.add(e.skey);
                 long p = db.resumePos(e.skey);
                 if (p > 0) prog.put(e.skey, p);
             }
+            final java.util.Set<String> fs = db.seenOf(keys);
             final List<Media> fe = eps;
             final String ferr = err;
             Bg.ui(() -> {
                 progress.putAll(prog);
+                seen.addAll(fs);
                 StringBuilder m = new StringBuilder();
                 if (series.year != null) m.append(series.year);
                 if (series.genre != null) m.append(m.length() > 0 ? "  ·  " : "").append(series.genre);
@@ -291,9 +340,11 @@ public final class SeriesScreen implements Screen {
             Images.load((ImageView) h[1], e.poster != null ? e.poster : series.backdrop, Theme.dp(136), Theme.dp(76));
             Long p = progress.get(e.skey);
             long dur = e.durationMin * 60_000L;
-            h[2].setVisibility(p != null && dur > 0 ? View.VISIBLE : View.GONE);
+            boolean watched = seen.contains(e.skey);
+            h[2].setVisibility(!watched && p != null && dur > 0 ? View.VISIBLE : View.GONE);
             if (p != null && dur > 0) ((Cards.Bar) h[2]).set(p / (float) dur);
-            ((TextView) h[3]).setText("E" + e.number + "  ·  " + e.title);
+            ((TextView) h[3]).setText((watched ? "✓  " : "") + "E" + e.number + "  ·  " + e.title);
+            ((TextView) h[3]).setAlpha(watched ? 0.7f : 1f);
             String desc = (e.durationMin > 0 ? Cards.duration(e.durationMin) : "")
                     + (e.synopsis != null ? (e.durationMin > 0 ? "  ·  " : "") + e.synopsis : "");
             ((TextView) h[4]).setText(desc);

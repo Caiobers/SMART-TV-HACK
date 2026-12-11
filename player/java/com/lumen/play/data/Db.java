@@ -30,8 +30,11 @@ public final class Db extends SQLiteOpenHelper {
      * "kind"/"cid" dentro da subconsulta seriam as colunas de cat e tudo sumiria.
      */
     private String safe(String a) {
-        if (app == null || !Prefs.locked(app)) return "";
-        return " AND NOT EXISTS (SELECT 1 FROM cat k WHERE k.kind=" + a + "kind AND k.cid=" + a + "cid AND k.adult=1)";
+        // Ocultos (canais/títulos e categorias inteiras) nunca aparecem.
+        String hidden = " AND NOT EXISTS (SELECT 1 FROM hide hx WHERE (hx.what='item' AND hx.id=" + a + "skey) "
+                + "OR (hx.what='cat' AND hx.kind=" + a + "kind AND hx.id=" + a + "cid))";
+        if (app == null || !Prefs.locked(app)) return hidden;
+        return hidden + " AND NOT EXISTS (SELECT 1 FROM cat k WHERE k.kind=" + a + "kind AND k.cid=" + a + "cid AND k.adult=1)";
     }
 
     /** Pessoa ativa (favoritos e histórico são de cada uma). */
@@ -55,7 +58,7 @@ public final class Db extends SQLiteOpenHelper {
         instProfile = null;
     }
 
-    private Db(Context c, String name) { super(c, name, null, 7); }
+    private Db(Context c, String name) { super(c, name, null, 8); }
 
     @Override
     public void onConfigure(SQLiteDatabase db) {
@@ -78,6 +81,15 @@ public final class Db extends SQLiteOpenHelper {
         createUserTables(db);
         createRate(db);
         createArt(db);
+        createV8(db);
+    }
+
+    /** v8: ocultos, episódios já assistidos (por pessoa) e a série de cada episódio (próximo episódio). */
+    private static void createV8(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS hide (kind TEXT NOT NULL, what TEXT NOT NULL, id TEXT NOT NULL, name TEXT, ts INTEGER, "
+                + "PRIMARY KEY (kind, what, id))");
+        db.execSQL("CREATE TABLE IF NOT EXISTS seen (usr TEXT NOT NULL, skey TEXT NOT NULL, ts INTEGER, PRIMARY KEY (usr, skey))");
+        db.execSQL("CREATE TABLE IF NOT EXISTS epi (skey TEXT PRIMARY KEY, series TEXT NOT NULL)");
     }
 
     /** v7: capas e fundos em resolução maior (ficha get_vod_info/get_series_info) dos itens da Minha Lista. */
@@ -126,6 +138,7 @@ public final class Db extends SQLiteOpenHelper {
         }
         if (oldV < 6) createRate(db);
         if (oldV < 7) createArt(db);
+        if (oldV < 8) createV8(db);
     }
 
     /** Guia de programação (XMLTV): só dos canais da lista e de poucas horas atrás até ~1 dia e meio à frente. */
@@ -161,7 +174,8 @@ public final class Db extends SQLiteOpenHelper {
     /** Categorias de um tipo, na ordem do provedor, só as que têm itens. Colunas: _id, cid, name. */
     public Cursor categories(String kind) {
         return getReadableDatabase().rawQuery(
-                "SELECT rowid AS _id, cid, name FROM cat WHERE kind=?" + (app != null && Prefs.locked(app) ? " AND adult=0" : "") + " AND EXISTS "
+                "SELECT rowid AS _id, cid, name FROM cat WHERE kind=?" + (app != null && Prefs.locked(app) ? " AND adult=0" : "")
+                        + " AND NOT EXISTS (SELECT 1 FROM hide hx WHERE hx.what='cat' AND hx.kind=cat.kind AND hx.id=cat.cid) AND EXISTS "
                         + "(SELECT 1 FROM item WHERE item.kind=cat.kind AND item.cid=cat.cid) ORDER BY pos",
                 new String[] {kind});
     }
@@ -576,6 +590,94 @@ public final class Db extends SQLiteOpenHelper {
             }
         }
         return out;
+    }
+
+    // ---------- ocultos ----------
+
+    /** Oculta (ou mostra de novo) um canal/título (what "item", id = skey) ou categoria (what "cat", id = cid). */
+    public void setHidden(String kind, String what, String id, String name, boolean hide) {
+        SQLiteDatabase db = getWritableDatabase();
+        if (!hide) {
+            db.delete("hide", "kind=? AND what=? AND id=?", new String[] {kind, what, id});
+            return;
+        }
+        ContentValues v = new ContentValues();
+        v.put("kind", kind);
+        v.put("what", what);
+        v.put("id", id);
+        v.put("name", name);
+        v.put("ts", System.currentTimeMillis());
+        db.insertWithOnConflict("hide", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    /** Tudo o que está oculto: {kind, what, id, name}, mais recente primeiro. */
+    public List<String[]> hiddenList() {
+        List<String[]> out = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT kind, what, id, name FROM hide ORDER BY ts DESC", null)) {
+            while (c.moveToNext()) out.add(new String[] {c.getString(0), c.getString(1), c.getString(2), c.getString(3)});
+        }
+        return out;
+    }
+
+    // ---------- já assistido e próximo episódio ----------
+
+    /** Marca/desmarca como assistidos (pessoa ativa). */
+    public void setSeen(java.util.Collection<String> skeys, boolean seen) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (String k : skeys) {
+                if (seen) {
+                    ContentValues v = new ContentValues();
+                    v.put("usr", u());
+                    v.put("skey", k);
+                    v.put("ts", System.currentTimeMillis());
+                    db.insertWithOnConflict("seen", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+                } else {
+                    db.delete("seen", "usr=? AND skey=?", new String[] {u(), k});
+                    // Desmarcar também zera o "terminou" do histórico, senão continuaria contando como visto.
+                    db.delete("hist", "usr=? AND skey=? AND dur > 0 AND pos >= dur - 90000", new String[] {u(), k});
+                }
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        if (app != null) com.lumen.play.util.ContinueProvider.changed(app);
+    }
+
+    /** Dos skeys dados, os que a pessoa ativa já viu (marcados ou terminados no player). */
+    public java.util.Set<String> seenOf(java.util.Collection<String> skeys) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT skey FROM seen WHERE usr=? UNION "
+                + "SELECT skey FROM hist WHERE usr=? AND dur > 0 AND pos >= dur - 90000", new String[] {u(), u()})) {
+            while (c.moveToNext()) if (skeys.contains(c.getString(0))) out.add(c.getString(0));
+        }
+        return out;
+    }
+
+    /** Guarda de qual série é cada episódio (para o player achar o próximo). */
+    public void putEpisodes(String seriesSid, java.util.List<Media> eps) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (Media e : eps) {
+                ContentValues v = new ContentValues();
+                v.put("skey", e.skey);
+                v.put("series", seriesSid);
+                db.insertWithOnConflict("epi", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    /** Id (Xtream) da série de um episódio, ou null. */
+    public String seriesOf(String episodeKey) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT series FROM epi WHERE skey=?", new String[] {episodeKey})) {
+            return c.moveToFirst() ? c.getString(0) : null;
+        }
     }
 
     /** Um item do histórico da pessoa ativa como Media (para retomar pelo Watch Next), ou null. */

@@ -70,7 +70,8 @@ import java.util.Locale;
 public final class PlayerActivity extends Activity {
     public static final String EXTRA_MODE = "mode", EXTRA_CID = "cid", EXTRA_ID = "id",
             EXTRA_URL = "url", EXTRA_TITLE = "title", EXTRA_SUB = "sub", EXTRA_KEY = "skey",
-            EXTRA_KIND = "kind", EXTRA_POSTER = "poster", EXTRA_RESUME = "resume";
+            EXTRA_KIND = "kind", EXTRA_POSTER = "poster", EXTRA_RESUME = "resume", EXTRA_SERIES = "series",
+            EXTRA_SERIES_TITLE = "series_title";
     private static final long HIDE_MS = 4000; // barra de progresso some em até 4 s
     private static final long PANEL_MS = 5000; // Áudio e legendas fecha sozinho se nada for escolhido
 
@@ -81,7 +82,8 @@ public final class PlayerActivity extends Activity {
     public static Intent vod(Context c, Media m) {
         return new Intent(c, PlayerActivity.class).putExtra(EXTRA_MODE, "vod").putExtra(EXTRA_URL, m.url)
                 .putExtra(EXTRA_TITLE, m.title).putExtra(EXTRA_SUB, m.subtitle).putExtra(EXTRA_KEY, m.skey)
-                .putExtra(EXTRA_KIND, m.dbKind == null ? Db.VOD : m.dbKind).putExtra(EXTRA_POSTER, m.poster);
+                .putExtra(EXTRA_KIND, m.dbKind == null ? Db.VOD : m.dbKind).putExtra(EXTRA_POSTER, m.poster)
+                .putExtra(EXTRA_SERIES, m.parent).putExtra(EXTRA_SERIES_TITLE, m.parent == null ? null : m.title);
     }
 
     private ExoPlayer player;
@@ -155,6 +157,9 @@ public final class PlayerActivity extends Activity {
             vodKind = i.getStringExtra(EXTRA_KIND);
             vodPoster = i.getStringExtra(EXTRA_POSTER);
             current = m;
+            seriesSid = i.getStringExtra(EXTRA_SERIES);
+            seriesTitle = i.getStringExtra(EXTRA_SERIES_TITLE);
+            if (Db.EPISODE.equals(vodKind)) loadNextEpisode();
         }
     }
 
@@ -286,6 +291,39 @@ public final class PlayerActivity extends Activity {
             if (pos != index) playIndex(pos);
         });
 
+        // Próximo episódio (contagem) e Pular abertura, no canto de baixo à direita.
+        nextCard = Theme.text(this, "", Theme.T_BODY, Theme.TEXT, Theme.SEMI);
+        nextCard.setSingleLine(false);
+        nextCard.setLineSpacing(Theme.dp(4), 1f);
+        nextCard.setPadding(Theme.dp(22), Theme.dp(16), Theme.dp(22), Theme.dp(16));
+        nextCard.setBackground(Theme.glass(0xE6141418, 0x33FFFFFF, Theme.R_CARD));
+        nextCard.setVisibility(View.GONE);
+        FrameLayout.LayoutParams ncl = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.BOTTOM);
+        ncl.setMargins(0, 0, Theme.dp(48), Theme.dp(48));
+        root.addView(nextCard, ncl);
+        skipPill = Theme.text(this, "OK  Pular abertura", Theme.T_BODY, Theme.ON_LIGHT, Theme.SEMI);
+        skipPill.setPadding(Theme.dp(20), Theme.dp(10), Theme.dp(20), Theme.dp(10));
+        skipPill.setBackground(Theme.round(0xF2FFFFFF, Theme.R_PILL));
+        skipPill.setVisibility(View.GONE);
+        FrameLayout.LayoutParams skl = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.BOTTOM);
+        skl.setMargins(0, 0, Theme.dp(48), Theme.dp(170));
+        root.addView(skipPill, skl);
+        // "Tem alguém assistindo?" (vídeo pausado por muito tempo).
+        idleBox = new LinearLayout(this);
+        idleBox.setOrientation(LinearLayout.VERTICAL);
+        idleBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        idleBox.setPadding(Theme.dp(40), Theme.dp(30), Theme.dp(40), Theme.dp(30));
+        idleBox.setBackground(Theme.glass(0xF0141418, 0x33FFFFFF, Theme.R_PANEL));
+        idleBox.addView(Theme.text(this, "Tem alguém assistindo?", Theme.T_LARGE - 6, Theme.TEXT, Theme.BOLD));
+        idleText = Theme.text(this, "", Theme.T_BODY, Theme.TEXT2, Theme.MED);
+        idleText.setSingleLine(false);
+        idleText.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams itl = new LinearLayout.LayoutParams(-2, -2);
+        itl.topMargin = Theme.dp(12);
+        idleBox.addView(idleText, itl);
+        idleBox.setVisibility(View.GONE);
+        root.addView(idleBox, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+
         // Painel de Áudio e Legendas (popover à direita).
         panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -407,7 +445,9 @@ public final class PlayerActivity extends Activity {
 
     private void playIndex(int i) {
         if (channels.isEmpty()) return;
-        index = (i % channels.size() + channels.size()) % channels.size();
+        int target = (i % channels.size() + channels.size()) % channels.size();
+        if (current != null && target != index) prevIndex = index;
+        index = target;
         Media m = channels.get(index);
         retries = 0;
         start(m, C.TIME_UNSET);
@@ -421,7 +461,7 @@ public final class PlayerActivity extends Activity {
     private void zap(int dir) { playIndex(index + dir); }
 
     private void bindInfo(Media m) {
-        keysHint.setText(liveMode ? "OK  Favoritar, áudio e legendas      ↑ ↓  Trocar canal      ←  Lista de canais"
+        keysHint.setText(liveMode ? "OK  Favoritar, áudio e legendas      ↑ ↓  Trocar canal      ←  Lista      →  Canal anterior"
                 : "↓  Áudio e legendas      OK  Pausar      ← →  Voltar / avançar");
         liveTag.setVisibility(liveMode ? View.VISIBLE : View.GONE);
         infoNum.setText(liveMode && m.number > 0 ? "Canal " + m.number : "");
@@ -504,7 +544,11 @@ public final class PlayerActivity extends Activity {
             }
             if (state == Player.STATE_ENDED && !liveMode) {
                 saveProgress(true);
-                finish();
+                if (nextEp != null && Prefs.autoNext(PlayerActivity.this)) {
+                    if (!countingDown) startNextCountdown();
+                } else if (!countingDown) {
+                    finish();
+                }
             }
         }
 
@@ -512,6 +556,7 @@ public final class PlayerActivity extends Activity {
         public void onIsPlayingChanged(boolean playing) {
             updateSessionState();
             if (!playing && !liveMode) saveProgress(false);
+            armIdle();
         }
 
         @Override
@@ -581,6 +626,209 @@ public final class PlayerActivity extends Activity {
     // ---------- Áudio e Legendas ----------
 
     private boolean choosingResume, resumeAsked;
+
+    // ---------- próximo episódio e pular abertura ----------
+
+    private String seriesSid, seriesTitle;
+    private Media nextEp;
+    private boolean countingDown, nextOffered;
+    private int countdown;
+    private TextView nextCard, skipPill;
+    private long skipShownAt = -1;
+
+    /** Acha o episódio seguinte (mesma série, na ordem) em segundo plano. */
+    private void loadNextEpisode() {
+        final String key = current == null ? null : current.skey;
+        if (key == null) return;
+        Bg.net(() -> {
+            String sid = seriesSid != null ? seriesSid : Db.get(this).seriesOf(key);
+            if (sid == null) return;
+            Media s = new Media(Media.SERIES, 0, seriesTitle == null ? "" : seriesTitle);
+            s.sid = sid;
+            List<Media> eps;
+            try {
+                eps = Sync.seriesInfo(this, s);
+            } catch (Exception ex) {
+                return;
+            }
+            Media next = null;
+            for (int k = 0; k < eps.size() - 1; k++) if (key.equals(eps.get(k).skey)) next = eps.get(k + 1);
+            final Media fn = next;
+            final String st = s.title.isEmpty() ? null : s.title;
+            Bg.ui(() -> {
+                nextEp = fn;
+                if (fn != null) {
+                    fn.parent = sid;
+                    fn.seriesTitle = st != null ? st : current.title;
+                }
+            });
+        });
+    }
+
+    private void startNextCountdown() {
+        if (nextEp == null) return;
+        countingDown = true;
+        countdown = 10;
+        hidePanel();
+        nextCard.setVisibility(View.VISIBLE);
+        nextCard.setAlpha(0f);
+        nextCard.animate().alpha(1f).setDuration(Theme.DUR).start();
+        nextCard.removeCallbacks(countTick);
+        countTick.run();
+    }
+
+    private final Runnable countTick = new Runnable() {
+        @Override
+        public void run() {
+            if (!countingDown) return;
+            if (countdown <= 0) {
+                playNextEpisode();
+                return;
+            }
+            nextCard.setText("Próximo episódio em " + countdown + " s\n" + (nextEp.subtitle == null ? "" : nextEp.subtitle + "  ")
+                    + nextEp.title + "\nOK  Assistir agora      Voltar  Cancelar");
+            countdown--;
+            nextCard.postDelayed(this, 1000);
+        }
+    };
+
+    private void cancelNextCountdown() {
+        countingDown = false;
+        nextCard.removeCallbacks(countTick);
+        nextCard.setVisibility(View.GONE);
+        if (player != null && player.getPlaybackState() == Player.STATE_ENDED) finish();
+    }
+
+    private void playNextEpisode() {
+        if (nextEp == null) return;
+        countingDown = false;
+        nextCard.removeCallbacks(countTick);
+        nextCard.setVisibility(View.GONE);
+        saveProgress(true);
+        Media e = nextEp;
+        Media m = new Media(Media.EPISODE, e.id, e.seriesTitle == null ? current.title : e.seriesTitle);
+        m.skey = e.skey;
+        m.url = e.url;
+        m.subtitle = (e.subtitle == null ? "" : e.subtitle + "  ") + e.title;
+        if (e.poster != null) vodPoster = e.poster;
+        current = m;
+        nextEp = null;
+        nextOffered = false;
+        skipShownAt = -1;
+        resumeAsked = true;
+        long resume = Db.get(this).resumePos(m.skey);
+        start(m, resume > 0 ? resume : 0);
+        bindInfo(m);
+        showInfo();
+        loadNextEpisode();
+    }
+
+    /**
+     * "Pular abertura": o provedor não informa onde a abertura termina, então o botão aparece nos 3 primeiros
+     * minutos do episódio (por 8 s, e de novo junto com a barra) e pula 85 s, a duração típica de uma abertura.
+     */
+    private void updateSkip(long pos) {
+        if (skipPill == null) return;
+        boolean episode = Db.EPISODE.equals(vodKind) && !countingDown;
+        boolean window = episode && pos > 5_000 && pos < 180_000;
+        if (window && skipShownAt < 0) skipShownAt = android.os.SystemClock.uptimeMillis();
+        boolean show = window && (android.os.SystemClock.uptimeMillis() - skipShownAt < 8_000 || infoVisible());
+        skipPill.setVisibility(show ? View.VISIBLE : View.GONE);
+    }
+
+    private boolean skipVisible() { return skipPill != null && skipPill.getVisibility() == View.VISIBLE; }
+
+    private void skipIntro() {
+        if (player == null) return;
+        long target = Math.min(player.getCurrentPosition() + 85_000, Math.max(0, player.getDuration() - 5_000));
+        player.seekTo(target);
+        skipPill.setVisibility(View.GONE);
+        skipShownAt = 0; // não volta a aparecer sozinho neste episódio
+    }
+
+    // ---------- canal anterior ----------
+
+    private int prevIndex = -1;
+
+    private void previousChannel() {
+        if (prevIndex < 0 || prevIndex >= channels.size() || prevIndex == index) {
+            showInfo();
+            return;
+        }
+        playIndex(prevIndex);
+    }
+
+    // ---------- tem alguém assistindo? ----------
+
+    private boolean idleAsking;
+    private LinearLayout idleBox;
+    private TextView idleText;
+    private int idleLeft;
+
+    private final Runnable idleCheck = () -> {
+        if (player == null || player.isPlaying() || isInPictureInPictureMode()) return;
+        askIdle();
+    };
+
+    /** Recomeça a contagem: só conta com o vídeo pausado/parado. */
+    private void armIdle() {
+        if (idleBox == null) return;
+        idleBox.removeCallbacks(idleCheck);
+        int min = Prefs.idleMinutes(this);
+        if (min <= 0 || idleAsking) return;
+        if (player == null || !player.isPlaying()) idleBox.postDelayed(idleCheck, min * 60_000L);
+    }
+
+    private void askIdle() {
+        idleAsking = true;
+        hidePanel();
+        hideInfo();
+        idleLeft = 300;
+        idleBox.setVisibility(View.VISIBLE);
+        idleBox.setAlpha(0f);
+        idleBox.animate().alpha(1f).setDuration(Theme.DUR).start();
+        idleTick.run();
+    }
+
+    private final Runnable idleTick = new Runnable() {
+        @Override
+        public void run() {
+            if (!idleAsking) return;
+            if (idleLeft <= 0) {
+                goToRest();
+                return;
+            }
+            idleText.setText(String.format(Locale.ROOT, "A TV entra em repouso em %d:%02d se ninguém responder.\nAperte qualquer botão para continuar.",
+                    idleLeft / 60, idleLeft % 60));
+            idleLeft--;
+            idleBox.postDelayed(this, 1000);
+        }
+    };
+
+    private void dismissIdle() {
+        idleAsking = false;
+        idleBox.removeCallbacks(idleTick);
+        idleBox.setVisibility(View.GONE);
+        armIdle();
+    }
+
+    /**
+     * Ninguém respondeu: para o vídeo, salva onde parou e deixa a TV dormir. Um app comum não pode desligar a
+     * tela sozinho, então solta a trava de tela ligada, escurece e sai para a tela inicial; o próprio descanso
+     * da TV (protetor de tela / desligamento automático) assume a partir daí.
+     */
+    private void goToRest() {
+        idleAsking = false;
+        idleBox.removeCallbacks(idleTick);
+        saveProgress(false);
+        if (player != null) player.pause();
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.screenBrightness = 0f;
+        getWindow().setAttributes(lp);
+        startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        finish();
+    }
 
     /** "Retomar 1:02:15" ou "Assistir do começo", no mesmo painel de vidro, antes de o vídeo começar. */
     private void askResume(long resume) {
@@ -758,6 +1006,13 @@ public final class PlayerActivity extends Activity {
         public void run() {
             if (player != null && !liveMode) {
                 long pos = player.getCurrentPosition(), dur = player.getDuration();
+                // Fim do episódio (créditos): oferece o próximo com contagem de 10 s.
+                if (dur > 0 && nextEp != null && !countingDown && !nextOffered && player.isPlaying()
+                        && dur - pos <= 20_000 && Prefs.autoNext(PlayerActivity.this)) {
+                    nextOffered = true;
+                    startNextCountdown();
+                }
+                updateSkip(pos);
                 if (dur > 0) {
                     seekBar.set(pos / (float) dur);
                     timeLeft.setText(clock(pos));
@@ -798,6 +1053,18 @@ public final class PlayerActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
+        if (e.getAction() == KeyEvent.ACTION_DOWN) {
+            if (idleAsking) {
+                // Qualquer tecla responde "sim, estou aqui".
+                dismissIdle();
+                return true;
+            }
+            armIdle();
+            if (countingDown && e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+                cancelNextCountdown();
+                return true;
+            }
+        }
         boolean overlay = guide.getVisibility() == View.VISIBLE || panel.getVisibility() == View.VISIBLE;
         int code = e.getKeyCode();
         if (overlay && panel.getVisibility() == View.VISIBLE) armPanelTimer(); // mexeu no painel: conta de novo
@@ -843,7 +1110,10 @@ public final class PlayerActivity extends Activity {
             case KeyEvent.KEYCODE_DPAD_RIGHT:
             case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
                 if (!liveMode) seek(1, e.getRepeatCount());
-                else showInfo();
+                else if (e.getRepeatCount() == 0) previousChannel();
+                return true;
+            case KeyEvent.KEYCODE_LAST_CHANNEL:
+                if (liveMode && e.getRepeatCount() == 0) previousChannel();
                 return true;
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
@@ -869,6 +1139,14 @@ public final class PlayerActivity extends Activity {
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
                 if (e.isCanceled()) return true;
+                if (countingDown) {
+                    playNextEpisode();
+                    return true;
+                }
+                if (skipVisible()) {
+                    skipIntro();
+                    return true;
+                }
                 if ((e.getEventTime() - e.getDownTime()) > 600) {
                     showPanel();
                 } else if (liveMode) {
@@ -1017,6 +1295,7 @@ public final class PlayerActivity extends Activity {
     protected void onStop() {
         super.onStop();
         infoBar.removeCallbacks(tick);
+        if (idleBox != null) idleBox.removeCallbacks(idleCheck);
         saveProgress(false);
         // TV com pouca RAM: libera o decodificador e a rede assim que sai da tela.
         if (player != null) {

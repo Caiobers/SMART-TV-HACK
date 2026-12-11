@@ -91,6 +91,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         } else {
             refreshGuide(false);
         }
+        com.lumen.play.util.Nightly.schedule(this); // atualização da madrugada
         handleIntent(getIntent());
         if (b == null && !WatchNext.ACTION_RESUME.equals(getIntent().getAction()) && !getIntent().getBooleanExtra("sameUser", false) && !getIntent().getBooleanExtra("configured", false)
                 && Users.askOnStart(this) && Store.configured(this)) showWho(true);
@@ -429,8 +430,50 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
 
     // ---------- Voltar ----------
 
+    // ---------- busca por voz ----------
+
+    private static final int REQ_VOICE = 77;
+
+    @Override
+    public void voiceSearch() {
+        Intent i = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
+                .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Fale o nome do filme, série ou canal");
+        try {
+            startActivityForResult(i, REQ_VOICE);
+        } catch (android.content.ActivityNotFoundException e) {
+            hint("Esta TV não tem reconhecimento de voz disponível para apps.");
+        }
+    }
+
+    @Override
+    public boolean onSearchRequested() {
+        voiceSearch();
+        return true;
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != REQ_VOICE || res != RESULT_OK || data == null) return;
+        java.util.ArrayList<String> r = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+        if (r == null || r.isEmpty()) return;
+        String text = r.get(0);
+        // Filmes, Séries e TV ao Vivo buscam dentro da categoria aberta; nas outras telas, busca em tudo.
+        if (overlay == null && current != null && current.onVoice(text)) return;
+        closeOverlay();
+        nav.select(NavBar.SEARCH, true);
+        Screen s = screen(NavBar.SEARCH);
+        if (s instanceof SearchScreen) ((SearchScreen) s).setQuery(text);
+    }
+
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_SEARCH) {
+            voiceSearch();
+            return true;
+        }
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             event.startTracking();
             return true;

@@ -184,6 +184,13 @@ public final class SearchScreen implements Screen {
         changed();
     }
 
+    /** Busca por voz: troca o texto e busca. */
+    public void setQuery(String text) {
+        q.setLength(0);
+        q.append(text == null ? "" : text.trim());
+        changed();
+    }
+
     private void clear() {
         if (q.length() == 0) return;
         q.setLength(0);

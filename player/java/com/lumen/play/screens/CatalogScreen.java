@@ -116,10 +116,28 @@ public final class CatalogScreen implements Screen {
             loadItems();
         }, false); // em Filmes/Séries a busca fica sempre aberta
         titleSearch.setScope(Db.SERIES.equals(kind) ? "Todas as séries" : "Todos os filmes");
-        // Mesma largura da grade: começa no 1º pôster e termina no último.
+        // Mesma largura da grade: começa no 1º pôster e termina no último (com o microfone na ponta).
+        LinearLayout sr = new LinearLayout(c);
+        sr.setOrientation(LinearLayout.HORIZONTAL);
+        sr.setGravity(Gravity.CENTER_VERTICAL);
+        sr.setClipChildren(false);
+        sr.addView(titleSearch, new LinearLayout.LayoutParams(0, -2, 1f));
+        com.lumen.play.design.FocusCard mic = new com.lumen.play.design.FocusCard(c, Theme.R_PILL);
+        mic.setFill(0x24FFFFFF, 0xFFFFFFFF);
+        View micIcon = new View(c);
+        android.graphics.drawable.Drawable md = com.lumen.play.design.Icons.get(com.lumen.play.design.Icons.MIC);
+        md.setTint(Theme.TEXT);
+        micIcon.setBackground(md);
+        mic.addView(micIcon, new FrameLayout.LayoutParams(Theme.dp(20), Theme.dp(20), Gravity.CENTER));
+        mic.onFocus = (v, f) -> md.setTint(f ? Theme.ON_LIGHT : Theme.TEXT);
+        mic.setContentDescription("Buscar por voz");
+        mic.setOnClickListener(v -> host.voiceSearch());
+        LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(Theme.dp(40), Theme.dp(40));
+        ml.leftMargin = Theme.dp(12);
+        sr.addView(mic, ml);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-1, -2);
         tl.leftMargin = tl.rightMargin = Theme.dp(22);
-        right.addView(titleSearch, tl);
+        right.addView(sr, tl);
         right.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1f));
         LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(0, -1, 1f);
         gl.leftMargin = Theme.dp(6);
@@ -163,12 +181,12 @@ public final class CatalogScreen implements Screen {
             @Override public void onNothingSelected(AdapterView<?> p) {}
         });
         cats.setOnItemLongClickListener((p, v, pos, id) -> {
-            toggleCat(pos);
+            catMenu(pos);
             return true;
         });
         cats.setOnKeyListener((v, code, e) -> {
             if (code == KeyEvent.KEYCODE_MENU && e.getAction() == KeyEvent.ACTION_UP) {
-                toggleCat(cats.getSelectedItemPosition());
+                catMenu(cats.getSelectedItemPosition());
                 return true;
             }
             return code == KeyEvent.KEYCODE_MENU;
@@ -230,6 +248,14 @@ public final class CatalogScreen implements Screen {
         loadItems();
     };
 
+    @Override
+    public boolean onVoice(String text) {
+        titleSearch.setText(text);
+        titleSearch.setSelection(titleSearch.length());
+        grid.requestFocus();
+        return true;
+    }
+
     /** Vem do "Ver todos" do Início: mostra a categoria pedida (null = todos os títulos). */
     private boolean focusGridOnLoad;
 
@@ -264,6 +290,28 @@ public final class CatalogScreen implements Screen {
                 host.hint(on ? "★  " + name + " agora aparece no Início" : name + " saiu do Início");
             });
         });
+    }
+
+    /** Segurar OK numa categoria: fixar no Início ou ocultar. */
+    private void catMenu(int pos) {
+        if (pos < 0 || pos >= catAdapter.getCount()) return;
+        String cid = catAdapter.cid(pos);
+        String name = catAdapter.name(pos);
+        if (cid.startsWith("\u0001") || Db.CAT_ALL.equals(cid) || Db.CAT_FAV.equals(cid) || Db.CAT_RECENT.equals(cid)) return;
+        boolean pinned = favCats.contains(cid);
+        host.openPopup(new OptionsScreen(c, host, name, null,
+                new String[] {pinned ? "Tirar do Início" : "Fixar no Início", "Ocultar categoria"},
+                new Runnable[] {
+                    () -> toggleCat(pos),
+                    () -> Bg.run(() -> {
+                        Db.get(c).setHidden(kind, "cat", cid, name, true);
+                        Bg.ui(() -> {
+                            host.hint(name + " foi ocultada. Para ver de novo: Ajustes › Ocultos.");
+                            if (cid.equals(currentCid)) currentCid = Db.CAT_ALL;
+                            load();
+                        });
+                    })
+                }));
     }
 
     /** Mostra a lista de categorias (completa ou filtrada) mantendo a categoria atual marcada. */

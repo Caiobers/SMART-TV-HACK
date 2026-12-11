@@ -392,6 +392,7 @@ public final class Sync {
                 out.add(m);
             }
         }
+        if (!out.isEmpty()) Db.get(c).putEpisodes(s.sid, out); // o player acha o próximo episódio por aqui
         return out;
     }
 

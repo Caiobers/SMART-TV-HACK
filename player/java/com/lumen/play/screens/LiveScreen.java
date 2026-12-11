@@ -243,7 +243,7 @@ public final class LiveScreen implements Screen {
             @Override public void onNothingSelected(AdapterView<?> p) {}
         });
         cats.setOnItemLongClickListener((p, v, pos, id) -> {
-            toggleCat(pos);
+            catMenu(pos);
             return true;
         });
         cats.setOnKeyListener((v, code, e) -> {
@@ -259,7 +259,7 @@ public final class LiveScreen implements Screen {
                 return true;
             }
             if (code == KeyEvent.KEYCODE_MENU && e.getAction() == KeyEvent.ACTION_UP) {
-                toggleCat(cats.getSelectedItemPosition());
+                catMenu(cats.getSelectedItemPosition());
                 return true;
             }
             return code == KeyEvent.KEYCODE_MENU;
@@ -284,7 +284,7 @@ public final class LiveScreen implements Screen {
             else if (!favBtn.hasFocus()) chans.post(() -> { if (!favBtn.hasFocus() && !chans.hasFocus()) preview.select(null); });
         });
         chans.setOnItemLongClickListener((p, v, pos, id) -> {
-            toggleFav(pos);
+            chanMenu(pos);
             return true;
         });
         chans.setOnKeyListener((v, code, e) -> {
@@ -300,7 +300,7 @@ public final class LiveScreen implements Screen {
                 return true;
             }
             if (code == KeyEvent.KEYCODE_MENU && e.getAction() == KeyEvent.ACTION_UP) {
-                toggleFav(chans.getSelectedItemPosition());
+                chanMenu(chans.getSelectedItemPosition());
                 return true;
             }
             return code == KeyEvent.KEYCODE_MENU;
@@ -352,6 +352,28 @@ public final class LiveScreen implements Screen {
                 host.hint(on ? "★  " + name + " agora aparece no Início" : name + " saiu do Início");
             });
         });
+    }
+
+    /** Segurar OK numa categoria: fixar no Início ou ocultar. */
+    private void catMenu(int pos) {
+        if (pos < 0 || pos >= catAdapter.getCount()) return;
+        String cid = catAdapter.cid(pos);
+        String name = catAdapter.name(pos);
+        if (cid.startsWith("\u0001") || Db.CAT_ALL.equals(cid) || Db.CAT_FAV.equals(cid) || Db.CAT_RECENT.equals(cid)) return;
+        boolean pinned = favCats.contains(cid);
+        host.openPopup(new OptionsScreen(c, host, name, null,
+                new String[] {pinned ? "Tirar do Início" : "Fixar no Início", "Ocultar categoria"},
+                new Runnable[] {
+                    () -> toggleCat(pos),
+                    () -> Bg.run(() -> {
+                        Db.get(c).setHidden(Db.LIVE, "cat", cid, name, true);
+                        Bg.ui(() -> {
+                            host.hint(name + " foi ocultada. Para ver de novo: Ajustes › Ocultos.");
+                            if (cid.equals(currentCid)) currentCid = Db.CAT_ALL;
+                            load();
+                        });
+                    })
+                }));
     }
 
     /** Mostra a lista de categorias (completa ou filtrada) mantendo a categoria atual marcada. */
@@ -536,6 +558,33 @@ public final class LiveScreen implements Screen {
         LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(w, -2);
         l.topMargin = Theme.dp(topDp);
         return l;
+    }
+
+    @Override
+    public boolean onVoice(String text) {
+        chanSearch.setText(text);
+        chanSearch.setSelection(chanSearch.length());
+        chans.requestFocus();
+        return true;
+    }
+
+    /** Segurar OK num canal: favoritar ou ocultar. */
+    private void chanMenu(int pos) {
+        Media m = at(pos);
+        if (m == null) return;
+        boolean fav = favs.contains(m.skey);
+        host.openPopup(new OptionsScreen(c, host, m.title, null,
+                new String[] {fav ? "Remover dos favoritos" : "Favoritar", "Ocultar canal"},
+                new Runnable[] {
+                    () -> toggleFav(pos),
+                    () -> Bg.run(() -> {
+                        Db.get(c).setHidden(Db.LIVE, "item", m.skey, m.title, true);
+                        Bg.ui(() -> {
+                            host.hint(m.title + " foi ocultado. Para ver de novo: Ajustes › Ocultos.");
+                            loadChannels();
+                        });
+                    })
+                }));
     }
 
     private void toggleFav(int pos) {

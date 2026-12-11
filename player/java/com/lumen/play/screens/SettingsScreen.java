@@ -80,6 +80,10 @@ public final class SettingsScreen implements Screen {
         buildParental();
         section("historico", "Histórico", "O que foi assistido, em lista");
         buildHistory();
+        section("timer", "Timer e automático", "Pausa longa, próximo episódio, madrugada");
+        buildTimer();
+        section("ocultos", "Ocultos", "Canais e categorias escondidos");
+        buildHidden();
         section("notebook", "Pelo notebook", "Configurar sem digitar no controle");
         buildNotebook();
         // Completa a última linha da galeria para os cards manterem a mesma largura.
@@ -140,6 +144,7 @@ public final class SettingsScreen implements Screen {
     private void openSection(String key) {
         open = key;
         if (key.equals("historico")) loadHistory();
+        if (key.equals("ocultos")) loadHidden();
         gallery.setVisibility(View.GONE);
         for (java.util.Map.Entry<String, LinearLayout> e : pages.entrySet())
             e.getValue().setVisibility(e.getKey().equals(key) ? View.VISIBLE : View.GONE);
@@ -796,6 +801,85 @@ public final class SettingsScreen implements Screen {
             host.hint("Formato trocado. Atualizando a lista de canais…");
             host.sync();
         }
+    }
+
+    // ---------- timer e automático ----------
+
+    /** Uma fileira de opções exclusivas gravada num int de Prefs. */
+    private void choice(LinearLayout p, String key, int current, String[] labels, int[] values) {
+        LinearLayout r = row();
+        java.util.List<GlassButton> bs = new java.util.ArrayList<>();
+        for (int i = 0; i < labels.length; i++) {
+            GlassButton b = chip(labels[i]);
+            mark(b, labels[i], values[i] == current);
+            final int v = values[i];
+            b.setOnClickListener(x -> {
+                Prefs.set(c, key, v);
+                for (int k = 0; k < bs.size(); k++) mark(bs.get(k), labels[k], values[k] == v);
+                if (key.equals("nightly")) com.lumen.play.util.Nightly.schedule(c);
+            });
+            bs.add(b);
+            addButton(r, b);
+        }
+        p.addView(r, lp(-2, 16));
+    }
+
+    private void buildTimer() {
+        LinearLayout p = panel("Timer", "Tem alguém assistindo?");
+        note(p, "Com o vídeo pausado por esse tempo, aparece a pergunta. Sem resposta em 5 minutos, o vídeo fecha e a TV "
+                + "fica livre para entrar em repouso.");
+        choice(p, "idle_min", Prefs.idleMinutes(c), new String[] {"Desligado", "15 min", "30 min", "60 min"}, new int[] {0, 15, 30, 60});
+        LinearLayout q = panel("Séries", "Próximo episódio automático");
+        note(q, "No fim do episódio, o próximo começa sozinho depois de 10 segundos (OK começa na hora, Voltar cancela).");
+        choice(q, "auto_next", Prefs.autoNext(c) ? 1 : 0, new String[] {"Ligado", "Desligado"}, new int[] {1, 0});
+        LinearLayout n = panel("Lista", "Atualizar de madrugada");
+        note(n, "Por volta das 4h a lista é baixada de novo, para a TV já abrir com os lançamentos e o guia do dia.");
+        choice(n, "nightly", Prefs.nightly(c) ? 1 : 0, new String[] {"Ligado", "Desligado"}, new int[] {1, 0});
+    }
+
+    // ---------- ocultos ----------
+
+    private LinearLayout hiddenList;
+    private TextView hiddenEmpty;
+
+    private void buildHidden() {
+        LinearLayout p = panel("Ocultos", "Canais e categorias escondidos");
+        note(p, "Para esconder, segure OK num canal ou numa categoria. Aqui, OK mostra o item de novo.");
+        hiddenList = new LinearLayout(c);
+        hiddenList.setOrientation(LinearLayout.VERTICAL);
+        hiddenList.setClipChildren(false);
+        hiddenList.setClipToPadding(false);
+        p.addView(hiddenList, lp(-1, 14));
+        hiddenEmpty = note(p, "Nada oculto.");
+    }
+
+    private void loadHidden() {
+        Bg.run(() -> {
+            java.util.List<String[]> rows = Db.get(c).hiddenList();
+            Bg.ui(() -> {
+                hiddenList.removeAllViews();
+                hiddenEmpty.setVisibility(rows.isEmpty() ? View.VISIBLE : View.GONE);
+                for (String[] h : rows) {
+                    String type = "cat".equals(h[1]) ? "CATEGORIA" : Db.LIVE.equals(h[0]) ? "CANAL" : "TÍTULO";
+                    String where = Db.LIVE.equals(h[0]) ? "TV ao Vivo" : Db.SERIES.equals(h[0]) ? "Séries" : "Filmes";
+                    GlassButton b = chip(type + "  ·  " + (h[3] == null ? h[2] : h[3]) + "  ·  " + where);
+                    b.setOnClickListener(v -> Bg.run(() -> {
+                        Db.get(c).setHidden(h[0], h[1], h[2], h[3], false);
+                        Bg.ui(() -> {
+                            host.hint((h[3] == null ? "Item" : h[3]) + " voltou a aparecer.");
+                            host.refreshAll();
+                            boolean had = hiddenList.hasFocus();
+                            loadHidden();
+                            if (had) hiddenList.post(() -> {
+                                if (hiddenList.getChildCount() > 0) hiddenList.getChildAt(0).requestFocus();
+                                else if (cards.get("ocultos") != null) closeSection();
+                            });
+                        });
+                    }));
+                    hiddenList.addView(b, lp(-2, hiddenList.getChildCount() == 0 ? 0 : 10));
+                }
+            });
+        });
     }
 
     private void buildNotebook() {
