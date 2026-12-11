@@ -51,6 +51,8 @@ public final class CatalogScreen implements Screen {
     private final GridView grid;
     private final CatAdapter catAdapter = new CatAdapter();
     private final CatSearch catSearch;
+    private com.lumen.play.design.TitleSearch titleSearch;
+    private String query = "";
     private final Set<String> favCats = new HashSet<>();
     private GridAdapter gridAdapter;
     private final FrameLayout empty;
@@ -103,9 +105,23 @@ public final class CatalogScreen implements Screen {
         grid.setCacheColorHint(0);
         gridAdapter = new GridAdapter();
         grid.setAdapter(gridAdapter);
+        // Coluna da direita: busca de títulos da categoria em cima, grade embaixo.
+        LinearLayout right = new LinearLayout(c);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setClipChildren(false);
+        right.setClipToPadding(false);
+        titleSearch = new com.lumen.play.design.TitleSearch(c, grid, q -> {
+            query = q;
+            loadItems();
+        });
+        titleSearch.setScope(Db.SERIES.equals(kind) ? "Todas as séries" : "Todos os filmes");
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(Theme.dp(460), -2);
+        tl.leftMargin = Theme.dp(22);
+        right.addView(titleSearch, tl);
+        right.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1f));
         LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(0, -1, 1f);
         gl.leftMargin = Theme.dp(6);
-        body.addView(grid, gl);
+        body.addView(right, gl);
 
         empty = new FrameLayout(c);
         LinearLayout ep = new LinearLayout(c);
@@ -203,6 +219,10 @@ public final class CatalogScreen implements Screen {
         if (cid.equals(currentCid) && gridAdapter.getCursor() != null) return;
         currentCid = cid;
         catAdapter.notifyDataSetChanged();
+        // Categoria nova: a busca recomeça e passa a valer para ela.
+        titleSearch.clearSilently();
+        query = "";
+        titleSearch.setScope(catAdapter.name(pendingCat));
         loadItems();
     };
 
@@ -271,15 +291,16 @@ public final class CatalogScreen implements Screen {
     }
 
     private void loadItems() {
-        final String cid = currentCid;
+        final String cid = currentCid, q = query;
         Bg.run(() -> {
-            Cursor cu = Db.get(c).items(kind, cid);
-            cu.getCount();
+            Cursor cu = Db.get(c).items(kind, cid, q);
+            int n = cu.getCount();
             Bg.ui(() -> {
-                if (!cid.equals(currentCid)) {
+                if (!cid.equals(currentCid) || !q.equals(query)) {
                     cu.close();
                     return;
                 }
+                if (n == 0 && !q.isEmpty()) host.hint("Nada encontrado para \"" + q + "\" aqui.");
                 activate(null);
                 Cursor old = gridAdapter.swapCursor(cu);
                 if (old != null) old.close();
@@ -456,7 +477,12 @@ public final class CatalogScreen implements Screen {
     @Override
     public boolean onBack() {
         if ((cats.hasFocus() || catSearch.hasFocus()) && catSearch.clear()) return true;
-        if (grid.hasFocus()) {
+        if ((grid.hasFocus() || titleSearch.hasFocus()) && titleSearch.clearSilently()) {
+            query = "";
+            loadItems();
+            return true;
+        }
+        if (grid.hasFocus() || titleSearch.hasFocus()) {
             cats.requestFocus();
             return true;
         }

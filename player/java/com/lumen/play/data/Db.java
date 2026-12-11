@@ -183,6 +183,55 @@ public final class Db extends SQLiteOpenHelper {
                 new String[] {kind, cid});
     }
 
+    /**
+     * Títulos da categoria que batem com a busca (sem acentos, palavra por palavra: "home ara" acha "Homem-Aranha").
+     * Busca vazia = {@link #items}.
+     */
+    public Cursor items(String kind, String cid, String q) {
+        List<String> args = new ArrayList<>();
+        String sql = filtered(kind, cid, q, args);
+        if (sql == null) return items(kind, cid);
+        return getReadableDatabase().rawQuery(sql, args.toArray(new String[0]));
+    }
+
+    /** SQL de itens da categoria filtrados pelo texto; null se a busca estiver vazia. */
+    private String filtered(String kind, String cid, String q, List<String> args) {
+        String n = q == null ? "" : norm(q).replace("%", "").replace("_", "").trim();
+        if (n.isEmpty()) return null;
+        StringBuilder w = new StringBuilder(" WHERE kind=?");
+        args.add(kind);
+        if (CAT_FAV.equals(cid)) {
+            w.append(" AND skey IN (SELECT skey FROM fav WHERE usr=?)");
+            args.add(u());
+        } else if (CAT_RECENT.equals(cid)) {
+            w.append(" AND skey IN (SELECT skey FROM hist WHERE usr=?)");
+            args.add(u());
+        } else if (cid != null && !CAT_ALL.equals(cid)) {
+            w.append(" AND cid=?");
+            args.add(cid);
+        }
+        for (String word : n.split("\\s+")) {
+            if (word.isEmpty()) continue;
+            w.append(" AND norm LIKE ?");
+            args.add("%" + word + "%");
+        }
+        return "SELECT " + ITEM_COLS + " FROM item" + w + safe("item.") + (LIVE.equals(kind) ? " ORDER BY num, _id" : " ORDER BY _id");
+    }
+
+    public Cursor liveItems(String cid, String q) {
+        List<String> args = new ArrayList<>();
+        String sql = filtered(LIVE, cid, q, args);
+        if (sql == null) return liveItems(cid);
+        return withNow(sql, args.toArray(new String[0]));
+    }
+
+    private Cursor withNow(String inner, String[] args) {
+        long now = System.currentTimeMillis();
+        String p = "(SELECT %s FROM prog WHERE ch=x.epg AND stop>" + now + " AND start<=" + now + " ORDER BY start DESC LIMIT 1)";
+        return getReadableDatabase().rawQuery("SELECT x.*, " + String.format(p, "title") + ", " + String.format(p, "start")
+                + ", " + String.format(p, "stop") + " FROM (" + inner + ") x", args);
+    }
+
     /** Como {@link #items}, mais o programa atual de cada canal: colunas 10 título, 11 início, 12 fim (ms). */
     public Cursor liveItems(String cid) {
         String inner;

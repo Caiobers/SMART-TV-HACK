@@ -52,6 +52,8 @@ public final class LiveScreen implements Screen {
     private final ListView cats, chans;
     private final CatAdapter catAdapter = new CatAdapter();
     private final CatSearch catSearch;
+    private com.lumen.play.design.TitleSearch chanSearch;
+    private String query = "";
     private final Set<String> favCats = new HashSet<>();
     private final GlassButton favBtn;
     private ChanAdapter chanAdapter;
@@ -89,7 +91,12 @@ public final class LiveScreen implements Screen {
         chanAdapter = new ChanAdapter();
         chans = list();
         chans.setAdapter(chanAdapter);
-        View chanCol = column(chans);
+        chanSearch = new com.lumen.play.design.TitleSearch(c, chans, q -> {
+            query = q;
+            loadChannels();
+        });
+        chanSearch.setScope("Todos os canais");
+        View chanCol = CatSearch.column(c, chanSearch, chans);
         // painel do canal
         LinearLayout info = new LinearLayout(c);
         info.setOrientation(LinearLayout.VERTICAL);
@@ -336,6 +343,9 @@ public final class LiveScreen implements Screen {
         if (cid.equals(currentCid) && chanAdapter.getCursor() != null) return;
         currentCid = cid;
         catAdapter.notifyDataSetChanged();
+        chanSearch.clearSilently();
+        query = "";
+        chanSearch.setScope(catAdapter.name(pendingCat));
         loadChannels();
     };
 
@@ -382,7 +392,7 @@ public final class LiveScreen implements Screen {
     private void loadChannels() {
         final String cid = currentCid;
         Bg.run(() -> {
-            Cursor cu = Db.get(c).liveItems(cid);
+            Cursor cu = Db.get(c).liveItems(cid, query);
             cu.getCount(); // executa a consulta fora da thread principal
             Bg.ui(() -> {
                 if (!cid.equals(currentCid)) {
@@ -658,7 +668,12 @@ public final class LiveScreen implements Screen {
     @Override
     public boolean onBack() {
         if ((cats.hasFocus() || catSearch.hasFocus()) && catSearch.clear()) return true;
-        if (chans.hasFocus()) {
+        if ((chans.hasFocus() || chanSearch.hasFocus()) && chanSearch.clearSilently()) {
+            query = "";
+            loadChannels();
+            return true;
+        }
+        if (chans.hasFocus() || chanSearch.hasFocus()) {
             cats.requestFocus();
             return true;
         }
@@ -685,7 +700,7 @@ public final class LiveScreen implements Screen {
         if (!loaded) return;
         final String cid = currentCid;
         Bg.run(() -> {
-            Cursor cu = Db.get(c).liveItems(cid);
+            Cursor cu = Db.get(c).liveItems(cid, query);
             cu.getCount();
             Bg.ui(() -> {
                 if (!cid.equals(currentCid)) {
