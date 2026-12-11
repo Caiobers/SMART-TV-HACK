@@ -19,6 +19,18 @@ export default function WebPlayer({ sources, title, startAt = 0, live, onClose }
   const [loading, setLoading] = useState(true);
   const [mode, setMode] = useState('');
   const [attempt, setAttempt] = useState(0);
+  // Barra de cima some em 4 s (como no Android); um toque mostra de novo.
+  const [bar, setBar] = useState(true);
+  const barT = useRef(0);
+  const poke = () => {
+    setBar(true);
+    clearTimeout(barT.current);
+    barT.current = setTimeout(() => setBar(false), 4000);
+  };
+  useEffect(() => {
+    poke();
+    return () => clearTimeout(barT.current);
+  }, []);
 
   useEffect(() => {
     const v = video.current;
@@ -126,9 +138,9 @@ export default function WebPlayer({ sources, title, startAt = 0, live, onClose }
   };
 
   return (
-    <div className="player">
+    <div className="player" onPointerDown={poke}>
       <video ref={video} playsInline autoPlay controls x-webkit-airplay="allow" />
-      <div className="player-top">
+      <div className={'player-top' + (bar || error ? '' : ' hidden')}>
         <button className="pill" onClick={close}>
           ✕ Fechar
         </button>

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Art, Card, ChannelCard, EmptyCard, Shelf } from '../components/ui.jsx';
+import { Art, Card, ChannelCard, EmptyCard, SeeAll, Shelf } from '../components/ui.jsx';
 import { byRecent, historyLists, playLive, recentChannels, resume } from '../lib/actions.js';
 import { fmtLeft } from '../lib/store.js';
 import { isReleaseCat } from '../lib/xtream.js';
@@ -124,12 +124,14 @@ export default function Home({ ctx }) {
         {recentMovies.map((m) => (
           <Card key={m.id} item={m} onClick={ctx.open} />
         ))}
+        <SeeAll title="Ver todos os filmes" onClick={() => ctx.openCatalog('movie', null)} />
       </Shelf>
 
       <Shelf title="Séries Adicionadas Recentemente">
         {recentSeries.map((s) => (
           <Card key={s.id} item={s} onClick={ctx.open} />
         ))}
+        <SeeAll title="Ver todas as séries" onClick={() => ctx.openCatalog('series', null)} />
       </Shelf>
 
       {pins.map((p) => (
@@ -140,6 +142,12 @@ export default function Home({ ctx }) {
             ) : (
               <Card key={it.id} item={it} onClick={ctx.open} />
             ),
+          )}
+          {p.kind !== 'live' && (
+            <SeeAll
+              title={`${p.kind === 'series' ? 'Ver todas em' : 'Ver todos em'} ${p.name}`}
+              onClick={() => ctx.openCatalog(p.kind, p.id)}
+            />
           )}
         </Shelf>
       ))}

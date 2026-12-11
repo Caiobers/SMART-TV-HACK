@@ -1,4 +1,4 @@
-import React, { useDeferredValue, useMemo, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { Card, Grid, LupaField, SearchField, matchWords } from '../components/ui.jsx';
 import { byRecent } from '../lib/actions.js';
 
@@ -9,10 +9,17 @@ const MINE = '__mine';
  * Filmes / Séries como no Android: coluna de categorias (com a lupa discreta) à esquerda e, à direita,
  * a busca fixa "Buscar em <categoria>" sobre a grade de pôsteres com nota e nome.
  */
-export default function Catalog({ ctx, kind }) {
+export default function Catalog({ ctx, kind, target }) {
   const { cat, pdata, person } = ctx;
   const all = cat[kind];
-  const [sel, setSel] = useState(ALL);
+  const [sel, setSel] = useState(target ? target.cid : ALL);
+  useEffect(() => {
+    if (target) {
+      setSel(target.cid);
+      setTq('');
+      setCq('');
+    }
+  }, [target && target.n]);
   const [cq, setCq] = useState('');
   const [tq, setTq] = useState('');
   const dtq = useDeferredValue(tq);

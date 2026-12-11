@@ -15,6 +15,14 @@ import SeriesDetail from './screens/SeriesDetail.jsx';
 import Settings from './screens/Settings.jsx';
 import Who from './screens/Who.jsx';
 
+const clock = (sec) => {
+  const t = Math.floor(sec);
+  const h = Math.floor(t / 3600);
+  const m = String(Math.floor((t % 3600) / 60)).padStart(h ? 2 : 1, '0');
+  const ss = String(t % 60).padStart(2, '0');
+  return h ? `${h}:${m}:${ss}` : `${m}:${ss}`;
+};
+
 export default function App() {
   const [account, setAccountState] = useState(S.getAccount);
   const [people, setPeopleState] = useState(S.getPeople);
@@ -37,6 +45,7 @@ export default function App() {
   const locked = !!prefs.pin && !unlocked;
   const cat = useMemo(() => (rawCat ? indexCatalog(rawCat, locked, isAdultCat) : null), [rawCat, locked]);
   const [options, setOptions] = useState(null);
+  const [catTarget, setCatTarget] = useState({ movie: null, series: null }); // "Ver todos" do Início
 
   const say = useCallback((msg) => {
     setToast(msg);
@@ -165,7 +174,21 @@ export default function App() {
    * ou se em Ajustes o player escolhido for "Web", abre o player web (hls.js / mpegts.js).
    */
   const play = useCallback(
-    async ({ sources, title, startAt = 0, live = false, meta = null }) => {
+    async ({ sources, title, startAt = 0, live = false, meta = null, asked = false }) => {
+      // Como no Android: com progresso salvo, pergunta "Retomar 1:02:15" ou "Assistir do começo" antes de tocar.
+      if (!live && !asked && startAt > 30) {
+        const go = (t) => play({ sources, title, startAt: t, live, meta, asked: true });
+        return new Promise((done) =>
+          setOptions({
+            title: `Continuar assistindo · ${title}`,
+            options: [
+              { label: `Retomar ${clock(startAt)}`, onClick: () => go(startAt).then(done) },
+              { label: 'Assistir do começo', onClick: () => go(0).then(done) },
+            ],
+            onCancel: done,
+          }),
+        );
+      }
       if (isNativeIOS() && unsupportedOnIOS(sources[0])) {
         say('Formato MKV/AVI: o iOS não tem decodificador. Pode não tocar.');
       }
@@ -214,6 +237,10 @@ export default function App() {
     unlocked,
     setUnlocked,
     ask: (title, opts) => setOptions({ title, options: opts }),
+    openCatalog: (kind, cid) => {
+      setCatTarget((t) => ({ ...t, [kind]: { cid: cid || '__all', n: Date.now() } }));
+      setTab(kind === 'series' ? 'Séries' : 'Filmes');
+    },
     setTab,
     refresh,
     loading,
@@ -252,8 +279,8 @@ export default function App() {
       <>
         {tab === 'Início' && <Home ctx={ctx} />}
         {tab === 'Minha Lista' && <MyList ctx={ctx} />}
-        {tab === 'Filmes' && <Catalog ctx={ctx} kind="movie" key="movie" />}
-        {tab === 'Séries' && <Catalog ctx={ctx} kind="series" key="series" />}
+        {tab === 'Filmes' && <Catalog ctx={ctx} kind="movie" key="movie" target={catTarget.movie} />}
+        {tab === 'Séries' && <Catalog ctx={ctx} kind="series" key="series" target={catTarget.series} />}
         {tab === 'TV ao Vivo' && <Live ctx={ctx} />}
         {tab === 'Ajustes' && <Settings ctx={ctx} />}
       </>
@@ -277,7 +304,15 @@ export default function App() {
           }}
         />
       )}
-      {options && <Options {...options} onClose={() => setOptions(null)} />}
+      {options && (
+        <Options
+          {...options}
+          onClose={(chosen) => {
+            setOptions(null);
+            if (!chosen && options.onCancel) options.onCancel();
+          }}
+        />
+      )}
       {toast && <div className="toast glass-strong">{toast}</div>}
     </div>
   );

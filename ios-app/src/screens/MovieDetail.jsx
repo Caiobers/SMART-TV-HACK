@@ -41,13 +41,8 @@ export default function MovieDetail({ ctx, item, onClose }) {
           {info && info.cast && <p className="muted small">Elenco: {info.cast}</p>}
           <div className="row-gap wrap">
             <button className="pill primary big" onClick={() => playMovie(ctx, { ...item, ext: (info && info.container_extension) || item.ext }, canResume ? h.pos : 0)}>
-              ▶ {canResume ? 'Continuar' : 'Assistir'}
+              ▶ Assistir
             </button>
-            {canResume && (
-              <button className="pill big" onClick={() => playMovie(ctx, item, 0)}>
-                Do início
-              </button>
-            )}
             <button className="pill big" onClick={() => ctx.toggleList(item)}>
               {ctx.inList(item) ? '✓ Minha Lista' : '+ Minha Lista'}
             </button>

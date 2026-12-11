@@ -140,7 +140,7 @@ export function ChannelCard({ ch, onClick, onLongPress }) {
 /** Lista de opções (o "segurar OK" do Android). options: [{label, danger, onClick}] */
 export function Options({ title, options, onClose }) {
   return (
-    <div className="sheet-bg" onClick={onClose}>
+    <div className="sheet-bg" onClick={() => onClose()}>
       <div className="sheet glass-strong options" onClick={(e) => e.stopPropagation()}>
         <h2>{title}</h2>
         {options.map((o) => (
@@ -148,14 +148,14 @@ export function Options({ title, options, onClose }) {
             key={o.label}
             className={'opt' + (o.danger ? ' danger' : '')}
             onClick={() => {
-              onClose();
+              onClose(true);
               o.onClick();
             }}
           >
             {o.label}
           </button>
         ))}
-        <button className="opt cancel" onClick={onClose}>
+        <button className="opt cancel" onClick={() => onClose()}>
           Cancelar
         </button>
       </div>
@@ -338,4 +338,14 @@ export function matchWords(name, q) {
   if (!words.length) return true;
   const n = normText(name);
   return words.every((w) => n.includes(w));
+}
+
+/** Moldura "Ver todos" no fim das fileiras de filmes e séries do Início. */
+export function SeeAll({ title, onClick }) {
+  return (
+    <button className="card card-poster see-all" onClick={onClick}>
+      <span className="see-all-arrow">›</span>
+      <span className="empty-t">{title}</span>
+    </button>
+  );
 }
