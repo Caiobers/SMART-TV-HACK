@@ -117,4 +117,18 @@ public final class Theme {
     }
 
     public static GradientDrawable glass() { return glass(GLASS, RIM, R_PILL); }
+
+    /** Amarelo da categoria aberta (só o texto, sem contorno, quando o seletor está em outra coluna). */
+    public static final int CURRENT = 0xFFFFD60A;
+
+    /**
+     * Seletor de lista que só aparece com a lista em foco: o contorno fica apenas onde o seletor do controle está,
+     * nunca em duas colunas ao mesmo tempo.
+     */
+    public static android.graphics.drawable.Drawable listSelector(float radiusDp) {
+        android.graphics.drawable.StateListDrawable d = new android.graphics.drawable.StateListDrawable();
+        d.addState(new int[] {android.R.attr.state_focused}, glass(0x2EFFFFFF, 0x80FFFFFF, radiusDp));
+        d.addState(new int[] {}, new android.graphics.drawable.ColorDrawable(0));
+        return d;
+    }
 }

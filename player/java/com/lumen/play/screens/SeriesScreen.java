@@ -130,7 +130,7 @@ public final class SeriesScreen implements Screen {
         list.setDivider(null);
         list.setDividerHeight(Theme.dp(6));
         list.setVerticalScrollBarEnabled(false);
-        list.setSelector(Theme.glass(0x2EFFFFFF, 0x80FFFFFF, 14));
+        list.setSelector(Theme.listSelector(14));
         list.setCacheColorHint(0);
         list.setPadding(Theme.dp(6), Theme.dp(6), Theme.dp(6), Theme.dp(40));
         list.setClipToPadding(false);

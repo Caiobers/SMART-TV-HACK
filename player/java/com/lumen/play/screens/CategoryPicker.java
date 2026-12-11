@@ -79,7 +79,7 @@ public final class CategoryPicker implements Screen {
         list.setDivider(null);
         list.setDividerHeight(Theme.dp(4));
         list.setVerticalScrollBarEnabled(false);
-        list.setSelector(Theme.glass(0x2EFFFFFF, 0x80FFFFFF, 12));
+        list.setSelector(Theme.listSelector(12));
         list.setCacheColorHint(0);
         list.setPadding(Theme.dp(8), Theme.dp(8), Theme.dp(8), Theme.dp(8));
         list.setClipToPadding(false);

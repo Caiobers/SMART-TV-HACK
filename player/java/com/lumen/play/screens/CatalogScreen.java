@@ -79,7 +79,7 @@ public final class CatalogScreen implements Screen {
         cats.setDivider(null);
         cats.setDividerHeight(Theme.dp(4));
         cats.setVerticalScrollBarEnabled(false);
-        cats.setSelector(Theme.glass(0x2EFFFFFF, 0x80FFFFFF, 12));
+        cats.setSelector(Theme.listSelector(12));
         cats.setCacheColorHint(0);
         cats.setPadding(Theme.dp(8), Theme.dp(8), Theme.dp(8), Theme.dp(8));
         cats.setClipToPadding(true); // a lista rola por baixo do campo de busca, sem passar por cima dele
@@ -179,6 +179,16 @@ public final class CatalogScreen implements Screen {
             }
 
             @Override public void onNothingSelected(AdapterView<?> p) {}
+        });
+        // Voltando dos títulos (←): o seletor cai na categoria aberta, não na que está na mesma altura do título.
+        cats.setOnFocusChangeListener((v, f) -> {
+            if (!f) return;
+            for (int i = 0; i < catAdapter.getCount(); i++) {
+                if (catAdapter.cid(i).equals(currentCid)) {
+                    if (cats.getSelectedItemPosition() != i) cats.setSelection(i);
+                    break;
+                }
+            }
         });
         cats.setOnItemLongClickListener((p, v, pos, id) -> {
             catMenu(pos);
@@ -459,7 +469,7 @@ public final class CatalogScreen implements Screen {
             String[] it = items.get(pos);
             boolean cur = it[0].equals(currentCid);
             t.setText(favCats.contains(it[0]) ? it[1] + "  ★" : it[1]);
-            t.setTextColor(cur ? Theme.TEXT : Theme.TEXT2);
+            t.setTextColor(cur ? Theme.CURRENT : Theme.TEXT2);
             t.setTypeface(cur ? Theme.BOLD : Theme.MED);
             return t;
         }

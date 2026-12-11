@@ -242,6 +242,16 @@ public final class LiveScreen implements Screen {
 
             @Override public void onNothingSelected(AdapterView<?> p) {}
         });
+        // Voltando dos canais: o seletor cai na categoria aberta, não na que está na mesma altura.
+        cats.setOnFocusChangeListener((v, f) -> {
+            if (!f) return;
+            for (int i = 0; i < catAdapter.getCount(); i++) {
+                if (catAdapter.cid(i).equals(currentCid)) {
+                    if (cats.getSelectedItemPosition() != i) cats.setSelection(i);
+                    break;
+                }
+            }
+        });
         cats.setOnItemLongClickListener((p, v, pos, id) -> {
             catMenu(pos);
             return true;
@@ -319,7 +329,7 @@ public final class LiveScreen implements Screen {
         l.setDivider(null);
         l.setDividerHeight(Theme.dp(4));
         l.setVerticalScrollBarEnabled(false);
-        l.setSelector(Theme.glass(0x2EFFFFFF, 0x80FFFFFF, 12));
+        l.setSelector(Theme.listSelector(12));
         l.setDrawSelectorOnTop(false);
         l.setItemsCanFocus(false);
         l.setCacheColorHint(0);
@@ -632,7 +642,7 @@ public final class LiveScreen implements Screen {
             boolean cur = it[0].equals(currentCid);
             t.setText(favCats.contains(it[0]) ? it[1] + "  ★" : it[1]);
             // Categoria aberta em amarelo; o foco é o vidro do seletor (assim dá para ver os dois).
-            t.setTextColor(cur ? 0xFFFFD60A : Theme.TEXT2);
+            t.setTextColor(cur ? Theme.CURRENT : Theme.TEXT2);
             t.setTypeface(cur ? Theme.BOLD : Theme.MED);
             return t;
         }
