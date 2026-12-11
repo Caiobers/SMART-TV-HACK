@@ -47,6 +47,8 @@ public interface Screen {
         void closePopup();
         /** Recarrega todas as abas (troca de pessoa, controle parental, histórico). */
         void refreshAll();
+        /** Abre Filmes ou Séries já numa categoria (null = todos). */
+        void openCatalog(String kind, String cid);
     }
 
     View view();

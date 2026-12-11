@@ -230,6 +230,25 @@ public final class CatalogScreen implements Screen {
         loadItems();
     };
 
+    /** Vem do "Ver todos" do Início: mostra a categoria pedida (null = todos os títulos). */
+    private boolean focusGridOnLoad;
+
+    public void openCategory(String cid) {
+        focusGridOnLoad = true; // a grade ainda vai carregar: o foco vai para ela quando chegar
+        currentCid = cid == null ? Db.CAT_ALL : cid;
+        catSearch.clear();
+        titleSearch.clearSilently();
+        query = "";
+        for (int i = 0; i < catAdapter.getCount(); i++) {
+            if (catAdapter.cid(i).equals(currentCid)) {
+                cats.setSelection(i);
+                titleSearch.setScope(catAdapter.name(i));
+            }
+        }
+        catAdapter.notifyDataSetChanged();
+        loadItems();
+    }
+
     /** Segurar OK (ou Menu) numa categoria: vira uma fileira no Início. */
     private void toggleCat(int pos) {
         if (pos < 0 || pos >= catAdapter.getCount()) return;
@@ -309,6 +328,10 @@ public final class CatalogScreen implements Screen {
                 Cursor old = gridAdapter.swapCursor(cu);
                 if (old != null) old.close();
                 grid.setSelection(0);
+                if (focusGridOnLoad && n > 0) {
+                    focusGridOnLoad = false;
+                    grid.post(grid::requestFocus);
+                }
             });
         });
     }

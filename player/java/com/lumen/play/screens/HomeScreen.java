@@ -414,6 +414,15 @@ public final class HomeScreen implements Screen {
             });
             s.add(slot);
         }
+        // Filmes/séries: termina com a moldura "Ver todos", que abre a aba já na categoria.
+        if ((kind == 3 || kind == 4) && (key.equals("vod") || key.equals("ser") || key.startsWith("cat:"))) {
+            String what = kind == 4 ? "Ver todas as séries" : "Ver todos os filmes";
+            if (cid != null) what = (kind == 4 ? "Ver todas em " : "Ver todos em ") + title.replace("★ ", "");
+            Cards.Slot more = Cards.seeAll(c, what);
+            final String k = kind == 4 ? Db.SERIES : Db.VOD;
+            more.card.setOnClickListener(v -> host.openCatalog(k, cid));
+            s.add(more);
+        }
         // Mantém a ordem das fileiras (lista montada no reload).
         int pos = 1;
         for (String k : order) {

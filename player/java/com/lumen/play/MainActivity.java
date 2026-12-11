@@ -243,6 +243,14 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     @Override public void focusNav() { goHome(); }
 
     @Override
+    public void openCatalog(String kind, String cid) {
+        int tab = Db.SERIES.equals(kind) ? NavBar.SERIES : NavBar.MOVIES;
+        Screen s = screen(tab);
+        if (s instanceof com.lumen.play.screens.CatalogScreen) ((com.lumen.play.screens.CatalogScreen) s).openCategory(cid);
+        openTab(tab);
+    }
+
+    @Override
     public void openTab(int tab) {
         closeOverlay();
         nav.select(tab, true);

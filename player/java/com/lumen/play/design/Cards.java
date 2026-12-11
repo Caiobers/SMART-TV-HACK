@@ -177,6 +177,15 @@ public final class Cards {
     // ---------- card de ação (ex.: "+ Adicionar categoria") ----------
 
     /** Card de vidro com ícone "+" e texto, do tamanho de um pôster (ou largo, se wide). */
+    /** Moldura "Ver todos …" no fim de uma fileira de pôsteres. */
+    public static Slot seeAll(Context c, String title) {
+        Slot s = action(c, title, null, false);
+        s.card.setFill(0x0AFFFFFF, 0x33FFFFFF);
+        LinearLayout col = (LinearLayout) s.card.getChildAt(0);
+        col.getChildAt(0).setBackground(Icons.get(Icons.NEXT));
+        return s;
+    }
+
     public static Slot action(Context c, String title, String sub, boolean wide) {
         FocusCard card = new FocusCard(c, wide ? Theme.R_CARD : Theme.R_POSTER);
         card.setFill(0x1FFFFFFF, 0x33FFFFFF);

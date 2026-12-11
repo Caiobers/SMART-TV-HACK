@@ -17,6 +17,7 @@ import android.graphics.drawable.Drawable;
 public final class Icons {
     private Icons() {}
 
+    public static final String NEXT = "M10,6L8.59,7.41 13.17,12l-4.58,4.59L10,18l6,-6z";
     public static final String PLAY = "M8,5v14l11,-7z";
     public static final String ADD = "M19,13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z";
     public static final String CHECK = "M9,16.17L4.83,12l-1.42,1.41L9,19 21,7l-1.41,-1.41z";
