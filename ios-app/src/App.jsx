@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { NavBar, Spinner } from './components/ui.jsx';
+import { NavBar, Options, Spinner } from './components/ui.jsx';
 import WebPlayer from './components/WebPlayer.jsx';
 import { indexCatalog, loadCatalog } from './lib/catalog.js';
 import { NativePlayer, isNativeIOS, unsupportedOnIOS } from './lib/player.js';
@@ -11,7 +11,6 @@ import Live from './screens/Live.jsx';
 import Login from './screens/Login.jsx';
 import MovieDetail from './screens/MovieDetail.jsx';
 import MyList from './screens/MyList.jsx';
-import Search from './screens/Search.jsx';
 import SeriesDetail from './screens/SeriesDetail.jsx';
 import Settings from './screens/Settings.jsx';
 import Who from './screens/Who.jsx';
@@ -33,7 +32,11 @@ export default function App() {
 
   const api = useMemo(() => (account ? makeApi(account) : null), [account]);
   const person = people.find((p) => p.id === personId) || null;
-  const cat = useMemo(() => (rawCat ? indexCatalog(rawCat, prefs.hideAdult, isAdultCat) : null), [rawCat, prefs.hideAdult]);
+  // Controle parental: com PIN criado, categorias adultas somem até desbloquear (vale até fechar o app).
+  const [unlocked, setUnlocked] = useState(false);
+  const locked = !!prefs.pin && !unlocked;
+  const cat = useMemo(() => (rawCat ? indexCatalog(rawCat, locked, isAdultCat) : null), [rawCat, locked]);
+  const [options, setOptions] = useState(null);
 
   const say = useCallback((msg) => {
     setToast(msg);
@@ -120,6 +123,21 @@ export default function App() {
     });
     say(had ? 'Canal removido dos favoritos' : 'Canal favoritado');
   };
+  const markLive = (ch) =>
+    update((d) => {
+      d.history['live:' + ch.id] = { key: 'live:' + ch.id, type: 'live', id: ch.id, name: ch.name, img: ch.img, num: ch.num, at: Date.now() };
+      return d;
+    });
+  const pinKey = (c) => `${c.kind}:${c.id}`;
+  const isPinned = (c) => !!pdata && pdata.pins.some((p) => pinKey(p) === pinKey(c));
+  const togglePin = (c) => {
+    const had = isPinned(c);
+    update((d) => {
+      d.pins = had ? d.pins.filter((p) => pinKey(p) !== pinKey(c)) : [...d.pins, { kind: c.kind, id: c.id, name: c.name }];
+      return d;
+    });
+    say(had ? `${c.name} saiu do Início` : `${c.name} fixada no Início`);
+  };
   const forget = (key) =>
     update((d) => {
       delete d.history[key];
@@ -165,7 +183,8 @@ export default function App() {
           if (sub) sub.remove();
         }
       }
-      setPlayer({ sources, title, startAt, live, meta });
+      // Player web: a promessa só termina quando ele fecha (a prévia da TV ao Vivo espera por isso).
+      await new Promise((done) => setPlayer({ sources, title, startAt, live, meta, done }));
     },
     [prefs.engine, saveProgress, say],
   );
@@ -188,6 +207,13 @@ export default function App() {
     rate,
     toggleFav,
     forget,
+    markLive,
+    isPinned,
+    togglePin,
+    locked,
+    unlocked,
+    setUnlocked,
+    ask: (title, opts) => setOptions({ title, options: opts }),
     setTab,
     refresh,
     loading,
@@ -224,7 +250,6 @@ export default function App() {
   } else {
     body = (
       <>
-        {tab === 'Busca' && <Search ctx={ctx} />}
         {tab === 'Início' && <Home ctx={ctx} />}
         {tab === 'Minha Lista' && <MyList ctx={ctx} />}
         {tab === 'Filmes' && <Catalog ctx={ctx} kind="movie" key="movie" />}
@@ -238,7 +263,7 @@ export default function App() {
   return (
     <div className="app">
       <div className="ambient" />
-      <NavBar tab={tab} onTab={setTab} person={person} onPerson={() => setPersonId('')} />
+      <NavBar tab={tab} onTab={setTab} />
       <main className="main">{body}</main>
       {detail && detail.type === 'movie' && <MovieDetail ctx={ctx} item={detail} onClose={() => setDetail(null)} />}
       {detail && detail.type === 'series' && <SeriesDetail ctx={ctx} item={detail} onClose={() => setDetail(null)} />}
@@ -247,10 +272,12 @@ export default function App() {
           {...player}
           onClose={(r) => {
             if (!player.live) saveProgress(player.meta, r);
+            player.done();
             setPlayer(null);
           }}
         />
       )}
+      {options && <Options {...options} onClose={() => setOptions(null)} />}
       {toast && <div className="toast glass-strong">{toast}</div>}
     </div>
   );
