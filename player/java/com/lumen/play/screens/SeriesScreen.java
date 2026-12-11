@@ -365,7 +365,30 @@ public final class SeriesScreen implements Screen {
         return false;
     }
 
-    @Override public void onShow() {}
+    /** Voltando do player: atualiza progresso e "já assistido" dos episódios (sem baixar de novo). */
+    @Override
+    public void onShow() {
+        if (allEps.isEmpty()) return;
+        final List<String> keys = new ArrayList<>();
+        for (Media e : allEps) keys.add(e.skey);
+        Bg.run(() -> {
+            Db db = Db.get(c);
+            final Map<String, Long> prog = new java.util.HashMap<>();
+            for (String k : keys) {
+                long p = db.resumePos(k);
+                if (p > 0) prog.put(k, p);
+            }
+            final java.util.Set<String> fs = db.seenOf(keys);
+            Bg.ui(() -> {
+                progress.clear();
+                progress.putAll(prog);
+                seen.clear();
+                seen.addAll(fs);
+                adapter.notifyDataSetChanged();
+                updatePlayLabel();
+            });
+        });
+    }
 
     @Override public void onHide() {}
 }

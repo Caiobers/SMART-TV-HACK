@@ -648,6 +648,7 @@ public final class PlayerActivity extends Activity {
             final Media fn = next;
             final String st = s.title.isEmpty() ? null : s.title;
             Bg.ui(() -> {
+                if (current == null || !key.equals(current.skey)) return; // já trocou de vídeo
                 nextEp = fn;
                 if (fn != null) {
                     fn.parent = sid;
@@ -729,6 +730,7 @@ public final class PlayerActivity extends Activity {
     // ---------- tem alguém assistindo? ----------
 
     private boolean idleAsking;
+    private int swallowUp = -1;
     private LinearLayout idleBox;
     private TextView idleText;
     private int idleLeft;
@@ -1020,10 +1022,15 @@ public final class PlayerActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
+        if (e.getAction() == KeyEvent.ACTION_UP && e.getKeyCode() == swallowUp) {
+            swallowUp = -1;
+            return true;
+        }
         if (e.getAction() == KeyEvent.ACTION_DOWN) {
             if (idleAsking) {
-                // Qualquer tecla responde "sim, estou aqui".
+                // Qualquer tecla responde "sim, estou aqui" (e não faz mais nada: o soltar da tecla é ignorado).
                 dismissIdle();
+                swallowUp = e.getKeyCode();
                 return true;
             }
             armIdle();
@@ -1092,9 +1099,15 @@ public final class PlayerActivity extends Activity {
             case KeyEvent.KEYCODE_INFO:
                 return true;
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
-            case KeyEvent.KEYCODE_MEDIA_PLAY:
-            case KeyEvent.KEYCODE_MEDIA_PAUSE:
                 togglePause();
+                return true;
+            case KeyEvent.KEYCODE_MEDIA_PLAY:
+                if (player != null) player.play();
+                showInfo();
+                return true;
+            case KeyEvent.KEYCODE_MEDIA_PAUSE:
+                if (player != null) player.pause();
+                showInfo();
                 return true;
             default:
                 return false;
@@ -1258,7 +1271,19 @@ public final class PlayerActivity extends Activity {
     protected void onStop() {
         super.onStop();
         infoBar.removeCallbacks(tick);
-        if (idleBox != null) idleBox.removeCallbacks(idleCheck);
+        if (idleBox != null) {
+            // Saiu da tela: nada de contagem rodando escondida (próximo episódio ou "tem alguém assistindo?").
+            idleBox.removeCallbacks(idleCheck);
+            idleBox.removeCallbacks(idleTick);
+            idleBox.setVisibility(View.GONE);
+            idleAsking = false;
+        }
+        if (countingDown) {
+            countingDown = false;
+            nextOffered = false;
+            nextCard.removeCallbacks(countTick);
+            nextCard.setVisibility(View.GONE);
+        }
         saveProgress(false);
         // TV com pouca RAM: libera o decodificador e a rede assim que sai da tela.
         if (player != null) {

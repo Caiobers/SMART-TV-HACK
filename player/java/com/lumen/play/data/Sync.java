@@ -69,6 +69,15 @@ public final class Sync {
 
     /** Sincroniza tudo. Lança IOException com mensagem amigável em pt-BR. */
     public static void run(Context c, Progress p) throws IOException {
+        // Uma sincronização por vez (a da madrugada e a do app podem se cruzar).
+        synchronized (RUN_LOCK) {
+            runLocked(c, p);
+        }
+    }
+
+    private static final Object RUN_LOCK = new Object();
+
+    private static void runLocked(Context c, Progress p) throws IOException {
         if (Store.XTREAM.equals(Store.type(c))) {
             p.on("Entrando na conta…");
             login(c);

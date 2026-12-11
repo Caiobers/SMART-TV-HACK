@@ -774,8 +774,14 @@ public final class LiveScreen implements Screen {
     public void onShow() {
         shown = true;
         if (!loaded) load();
-        else if (!Db.CAT_FAV.equals(currentCid)) {
-            // Toda vez que a aba abre, volta para Favoritos (sem busca pendente).
+    }
+
+    /**
+     * A aba TV ao Vivo foi aberta pela barra: volta para Favoritos (sem busca pendente). Voltar do player, fechar um
+     * menu ou a busca por voz não passam por aqui, então a categoria em que a pessoa estava continua.
+     */
+    public void openedFromNav() {
+        if (loaded && !Db.CAT_FAV.equals(currentCid)) {
             currentCid = Db.CAT_FAV;
             catSearch.clear();
             chanSearch.clearSilently();

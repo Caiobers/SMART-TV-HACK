@@ -221,6 +221,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         } else {
             v.setAlpha(1f);
         }
+        if (next instanceof com.lumen.play.screens.LiveScreen) ((com.lumen.play.screens.LiveScreen) next).openedFromNav();
         next.onShow();
     }
 
