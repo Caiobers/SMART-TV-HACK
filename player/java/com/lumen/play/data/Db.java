@@ -294,12 +294,17 @@ public final class Db extends SQLiteOpenHelper {
 
     // ---------- capas melhores e "Já assistidos" ----------
 
-    /** Itens da Minha Lista (de qualquer pessoa) ainda sem a capa grande: {skey, sid, kind}. */
+    /**
+     * Itens da Minha Lista (de qualquer pessoa) sem a capa grande, ou com ela vencida: {skey, sid, kind}.
+     * Revalida a cada 30 dias (o provedor troca capas) e tenta de novo em 3 dias o que veio sem capa.
+     */
     public List<String[]> needArt(int limit) {
         List<String[]> out = new ArrayList<>();
         try (Cursor c = getReadableDatabase().rawQuery("SELECT i.skey, i.sid, i.kind FROM fav f JOIN item i ON i.skey=f.skey "
-                + "LEFT JOIN art a ON a.skey=i.skey WHERE i.kind IN ('vod','series') AND i.sid IS NOT NULL AND a.skey IS NULL "
-                + "GROUP BY i.skey LIMIT " + limit, null)) {
+                + "LEFT JOIN art a ON a.skey=i.skey WHERE i.kind IN ('vod','series') AND i.sid IS NOT NULL AND (a.skey IS NULL "
+                + "OR a.ts < ? OR (a.poster IS NULL AND a.ts < ?)) GROUP BY i.skey ORDER BY a.ts LIMIT " + limit,
+                new String[] {String.valueOf(System.currentTimeMillis() - 30L * 86_400_000L),
+                        String.valueOf(System.currentTimeMillis() - 3L * 86_400_000L)})) {
             while (c.moveToNext()) out.add(new String[] {c.getString(0), c.getString(1), c.getString(2)});
         }
         return out;

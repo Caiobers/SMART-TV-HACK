@@ -66,7 +66,7 @@ public final class LiveScreen implements Screen {
     private final LivePreview preview;
     private final TextView infoName, infoNum, nowTitle, nowTime, nextTitle;
     private final Cards.Bar nowBar;
-    private String currentCid = Db.CAT_ALL;
+    private String currentCid = Db.CAT_FAV; // abre sempre em Favoritos
     private int pendingCat = -1;
     private final Set<String> favs = new HashSet<>();
     private long epgFor = -1;
@@ -95,7 +95,7 @@ public final class LiveScreen implements Screen {
             query = q;
             loadChannels();
         });
-        chanSearch.setScope("Todos os canais");
+        chanSearch.setScope("Favoritos");
         View chanCol = CatSearch.column(c, chanSearch, chans);
         // painel do canal: prévia grande de ponta a ponta no topo, dados do canal embaixo
         LinearLayout info = new LinearLayout(c);
@@ -381,8 +381,8 @@ public final class LiveScreen implements Screen {
         Bg.run(() -> {
             Db db = Db.get(c);
             List<String[]> list = new ArrayList<>();
+            list.add(new String[] {Db.CAT_FAV, "Favoritos"}); // sempre no topo
             list.add(new String[] {Db.CAT_ALL, "Todos os canais"});
-            list.add(new String[] {Db.CAT_FAV, "Favoritos"});
             list.add(new String[] {Db.CAT_RECENT, "Vistos recentemente"});
             try (Cursor cu = db.categories(Db.LIVE)) {
                 while (cu.moveToNext()) list.add(new String[] {cu.getString(1), cu.getString(2)});
@@ -408,6 +408,7 @@ public final class LiveScreen implements Screen {
                 boolean found = false;
                 for (String[] it : list) if (it[0].equals(currentCid)) found = true;
                 if (!found) currentCid = Db.CAT_ALL;
+                for (String[] it : list) if (it[0].equals(currentCid)) chanSearch.setScope(it[1]);
                 catSearch.setAll(list, 3);
                 loadChannels();
             });
@@ -724,6 +725,15 @@ public final class LiveScreen implements Screen {
     public void onShow() {
         shown = true;
         if (!loaded) load();
+        else if (!Db.CAT_FAV.equals(currentCid)) {
+            // Toda vez que a aba abre, volta para Favoritos (sem busca pendente).
+            currentCid = Db.CAT_FAV;
+            catSearch.clear();
+            chanSearch.clearSilently();
+            query = "";
+            chanSearch.setScope("Favoritos");
+            load();
+        }
     }
 
     @Override

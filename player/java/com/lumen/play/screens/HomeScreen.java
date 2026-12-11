@@ -315,9 +315,11 @@ public final class HomeScreen implements Screen {
         final List<Media> list = featured;
         Bg.net(() -> {
             for (Media m : list) {
-                if (m.synopsis != null || m.kind == Media.SERIES) continue;
+                if (m.synopsis != null && m.backdrop != null) continue;
                 try {
-                    Sync.vodInfo(c, m);
+                    // Séries também ganham sinopse e o fundo largo (get_series_info).
+                    if (m.kind == Media.SERIES) Sync.seriesInfo(c, m);
+                    else Sync.vodInfo(c, m);
                 } catch (Exception ignored) {
                     // segue sem detalhes
                 }
@@ -461,7 +463,13 @@ public final class HomeScreen implements Screen {
     private void loadHeroArt(Media m, android.widget.ImageView target) {
         String url = m.backdrop != null ? m.backdrop : m.poster;
         if (url == null) return;
-        int w = c.getResources().getDisplayMetrics().widthPixels / 2, h = c.getResources().getDisplayMetrics().heightPixels / 2;
+        // Fundo do destaque mais nítido: até 1280 px de largura (TMDB w1280), sem decodificar 4K numa TV com pouca RAM.
+        int w = Math.min(1280, c.getResources().getDisplayMetrics().widthPixels), h = w * 9 / 16;
+        if (m.backdrop == null) {
+            // Só tem a capa (em pé): pede no tamanho de capa do TMDB (w780), que existe para pôsteres.
+            w = 780;
+            h = 1170;
+        }
         Images.get(c, url, w, h, bmp -> {
             if (bmp == null || featured.isEmpty() || featured.get(heroIndex) != m) return;
             target.setImageBitmap(bmp);
