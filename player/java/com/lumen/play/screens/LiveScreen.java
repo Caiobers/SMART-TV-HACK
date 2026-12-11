@@ -553,6 +553,8 @@ public final class LiveScreen implements Screen {
         }
     }
 
+    private static final int[] CHAN_SOLID = {0xFF1F3A68, 0xFF5B2A6E, 0xFF7A2E3A, 0xFF1E5A4C, 0xFF6B4A1E, 0xFF2D3F7A, 0xFF4A2F5E, 0xFF22545E};
+
     /** "Globo News HD" -> "GN"; números ficam ("SporTV 2" -> "S2"). */
     static String initials(String name) {
         if (name == null) return "";
@@ -617,7 +619,10 @@ public final class LiveScreen implements Screen {
             String nm = cu.getString(Db.C_NAME);
             TextView ini = (TextView) h[5];
             ini.setText(initials(nm));
+            ini.setTextColor(Theme.TEXT);
             ini.setVisibility(View.VISIBLE);
+            final View box = (View) ini.getParent();
+            box.setBackground(Theme.round(CHAN_SOLID[Math.abs((nm == null ? 0 : nm.hashCode()) % CHAN_SOLID.length)], 8));
             ImageView logo = (ImageView) h[1];
             String url = cu.getString(Db.C_LOGO);
             logo.setTag(url);
@@ -627,6 +632,7 @@ public final class LiveScreen implements Screen {
                     if (b != null && url.equals(logo.getTag())) {
                         logo.setImageBitmap(b);
                         ini.setVisibility(View.INVISIBLE);
+                        box.setBackground(Theme.round(0x14FFFFFF, 8));
                     }
                 });
             }

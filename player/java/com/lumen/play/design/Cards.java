@@ -111,21 +111,34 @@ public final class Cards {
 
     // ---------- canal: logotipo sobre fundo limpo + programa atual ----------
 
+    /** Cores sólidas (escuras, saturadas) para canais sem logo. */
+    private static final int[] SOLID = {0xFF1F3A68, 0xFF5B2A6E, 0xFF7A2E3A, 0xFF1E5A4C, 0xFF6B4A1E, 0xFF2D3F7A, 0xFF4A2F5E, 0xFF22545E};
+
     public static Slot channel(Context c, Media m) {
         FocusCard card = new FocusCard(c, Theme.R_CARD);
         card.setFill(Theme.CARD, Theme.CARD_FOCUS);
-        View logo;
+        // Sem logo (ou logo que não carrega): cor sólida com o nome do canal.
+        View fill = new View(c);
+        fill.setBackground(Theme.round(SOLID[(int) Math.abs(m.seed % SOLID.length)], Theme.R_CARD));
+        card.addView(fill, new FrameLayout.LayoutParams(-1, -1));
+        View name = new View(c);
+        name.setBackground(new Art(Art.LOGO, m.seed, m.logo != null ? m.logo : m.title));
+        FrameLayout.LayoutParams nl = new FrameLayout.LayoutParams(-1, -1);
+        nl.setMargins(Theme.dp(10), Theme.dp(10), Theme.dp(10), Theme.dp(10));
+        card.addView(name, nl);
+        ImageView logo = new ImageView(c);
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         FrameLayout.LayoutParams llp = new FrameLayout.LayoutParams(-1, -1);
-        if (m.poster != null) {
-            ImageView iv = new ImageView(c);
-            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            Images.load(iv, m.poster, Theme.dp(CHANNEL_W - 40), Theme.dp(CHANNEL_H - 44));
-            logo = iv;
-            llp.setMargins(Theme.dp(20), Theme.dp(24), Theme.dp(20), Theme.dp(22));
-        } else {
-            logo = new View(c);
-            logo.setBackground(new Art(Art.LOGO, m.seed, m.logo != null ? m.logo : m.title));
-            llp.setMargins(Theme.dp(10), Theme.dp(10), Theme.dp(10), Theme.dp(10));
+        llp.setMargins(Theme.dp(20), Theme.dp(24), Theme.dp(20), Theme.dp(22));
+        if (m.poster != null && !m.poster.isEmpty()) {
+            final String url = m.poster;
+            logo.setTag(url);
+            Images.get(c, url, Theme.dp(CHANNEL_W - 40), Theme.dp(CHANNEL_H - 44), b -> {
+                if (b == null || !url.equals(logo.getTag())) return;
+                logo.setImageBitmap(b);
+                fill.setVisibility(View.GONE);
+                name.setVisibility(View.GONE);
+            });
         }
         card.addView(logo, llp);
         card.setArt(logo);

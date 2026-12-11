@@ -253,20 +253,9 @@ public final class HomeScreen implements Screen {
             List<String[]> cats = db.favCategories();
             java.util.Map<String, List<Media>> catItems = new java.util.LinkedHashMap<>();
             for (String[] k : cats) catItems.put("cat:" + k[0] + ":" + k[1], db.list(db.recentIn(k[0], k[1], 20)));
-            // Canais: os vistos por último e, depois, outros canais da lista.
+            // Canais: só os favoritos e os vistos por último.
             List<Media> chans = db.list(db.recentChannels(20));
-            java.util.Set<String> seenCh = new java.util.HashSet<>();
-            for (Media m : chans) seenCh.add(m.skey);
-            List<Media> others = new ArrayList<>();
-            android.database.Cursor cu = db.items(Db.LIVE, Db.CAT_ALL);
-            try {
-                while (cu.moveToNext() && others.size() < 20) {
-                    Media m = Db.media(cu);
-                    if (!seenCh.contains(m.skey)) others.add(m);
-                }
-            } finally {
-                cu.close();
-            }
+            List<Media> others = db.list(db.favorites(Db.LIVE, 30));
             // Destaques: Minha Lista (filmes e séries) e os recém-chegados em "Lançamentos".
             List<Media> feat = new ArrayList<>();
             java.util.Set<String> seen = new java.util.HashSet<>();
@@ -286,7 +275,7 @@ public final class HomeScreen implements Screen {
                 order.clear();
                 java.util.Collections.addAll(order, "cw", "myser", "myvod", "vod", "ser");
                 order.addAll(catItems.keySet());
-                java.util.Collections.addAll(order, "addcat", "ch", "other");
+                java.util.Collections.addAll(order, "addcat", "other", "ch");
                 for (String k : new ArrayList<>(shelves.keySet())) {
                     if (k.startsWith("cat:") && !catItems.containsKey(k)) setShelf(k, "", new ArrayList<>(), 0, null);
                 }
@@ -302,7 +291,7 @@ public final class HomeScreen implements Screen {
                 }
                 setShelf("addcat", cats.isEmpty() ? "Suas categorias" : "Mais categorias", ADD_CAT, 5, null);
                 setShelf("ch", "Canais Assistidos Recentemente", fchans, 2, Db.CAT_RECENT);
-                setShelf("other", "Outros Canais", others, 2, Db.CAT_ALL);
+                setShelf("other", "Canais Favoritos", others, 2, Db.CAT_FAV);
                 if (!sameKeys(featured, feat) && !feat.isEmpty()) {
                     featured = feat;
                     buildDots();
