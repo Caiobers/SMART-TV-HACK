@@ -167,6 +167,24 @@ export function Avatar({ p, className = 'avatar' }) {
   );
 }
 
+/** Cartão para trocar de perfil (abre pelo avatar no canto superior esquerdo). */
+export function PersonSwitcher({ people, current, onPick, onClose }) {
+  return (
+    <div className="switcher-bg" onClick={onClose}>
+      <div className="switcher glass-strong" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Trocar de perfil">
+        <div className="switcher-title">Quem está assistindo?</div>
+        {people.map((p) => (
+          <button key={p.id} className={'switcher-row' + (p.id === current ? ' on' : '')} onClick={() => (haptic(), onPick(p.id))}>
+            <Avatar p={p} className="avatar sw" />
+            <span className="switcher-name">{p.name}</span>
+            {p.id === current && <Icon name="check" size={18} />}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Abre o seletor de fotos do iPad e devolve a imagem recortada em quadrado (256 px, JPEG). */
 export function pickPhoto() {
   return new Promise((resolve) => {
@@ -452,7 +470,7 @@ export function EmptyCard({ title, hint, onClick }) {
   );
 }
 
-export function NavBar({ tab, onTab }) {
+export function NavBar({ tab, onTab, person, onAvatar }) {
   const ref = useRef(null);
   const [glide, setGlide] = useState(null);
   // A "gota" de vidro desliza até a aba ativa (com mola), como a barra de abas do iOS 26.
@@ -469,6 +487,11 @@ export function NavBar({ tab, onTab }) {
   return (
     <header className="nav">
       <div className="nav-scrim" />
+      {person && (
+        <button className="nav-me glass" onClick={() => (haptic(), onAvatar())} aria-label={`Perfil: ${person.name}. Trocar de perfil`}>
+          <Avatar p={person} className="avatar me" />
+        </button>
+      )}
       <nav className="tabs glass" ref={ref}>
         {glide && <span className="tab-glider" style={{ transform: `translateX(${glide.x}px)`, width: glide.w }} />}
         {TABS.map((t) => (

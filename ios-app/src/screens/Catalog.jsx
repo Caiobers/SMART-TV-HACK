@@ -51,6 +51,16 @@ export default function Catalog({ ctx, kind, target }) {
     setSel(id);
     setTq('');
   };
+  // Trocou de categoria: a grade volta ao topo (antes ficava na posição da categoria anterior).
+  const first = React.useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    const m = document.querySelector('.main');
+    if (m) m.scrollTo({ top: 0, behavior: 'auto' });
+  }, [sel]);
   const pinMenu = (c) =>
     ctx.ask(c.name, [
       { label: ctx.isPinned({ kind, id: c.id }) ? 'Desfavoritar categoria' : 'Favoritar categoria (aparece no Início)', icon: 'star', onClick: () => ctx.togglePin({ kind, id: c.id, name: c.name }) },

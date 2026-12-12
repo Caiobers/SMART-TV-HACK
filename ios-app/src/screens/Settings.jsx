@@ -1,3 +1,4 @@
+import { findArt } from '../lib/art.js';
 import React, { useEffect, useState } from 'react';
 import { Avatar, Icon, Pill, dialog, pickPhoto } from '../components/ui.jsx';
 import { NativePlayer, capabilities, isNativeIOS } from '../lib/player.js';
@@ -144,14 +145,9 @@ function ArtRefresh({ ctx }) {
     let n = 0;
     for (const k of keys) {
       setBusy(`${++n} de ${keys.length}`);
-      const [type, id] = k.split(':');
-      try {
-        const o = type === 'movie' ? await ctx.api.vodInfo(id) : await ctx.api.seriesInfo(id);
-        const info = (o && o.info) || {};
-        const back = Array.isArray(info.backdrop_path) ? info.backdrop_path[0] : info.backdrop_path;
-        const img = type === 'movie' ? info.movie_image || info.cover_big : info.cover || info.cover_big;
-        if (img || back) art[k] = { img: img || '', wide: back || '', at: Date.now() };
-      } catch {}
+      const it = ctx.cat.byKey.get(k);
+      const a = await findArt(ctx.api, k, (it && it.name) || '');
+      if (a.img || a.wide) art[k] = { ...a, at: Date.now() };
     }
     ctx.update((d) => {
       d.art = { ...d.art, ...art };

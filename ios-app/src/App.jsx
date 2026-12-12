@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DialogHost, NavBar, Options, Spinner, dialog, haptic } from './components/ui.jsx';
+import { DialogHost, NavBar, Options, PersonSwitcher, Spinner, dialog, haptic } from './components/ui.jsx';
 import WebPlayer from './components/WebPlayer.jsx';
 import { nextEpisodeOf, playEpisode, seasonsOf } from './lib/actions.js';
 import { indexCatalog, loadCatalog } from './lib/catalog.js';
 import { NativePlayer, VlcPlayer, isNativeIOS, unsupportedOnIOS } from './lib/player.js';
 import * as S from './lib/store.js';
 import { isAdultCat, makeApi } from './lib/xtream.js';
+import { findArt } from './lib/art.js';
 import Catalog from './screens/Catalog.jsx';
 import Home from './screens/Home.jsx';
 import Live from './screens/Live.jsx';
@@ -48,6 +49,7 @@ export default function App() {
   const hidden = pdata ? pdata.hidden : null;
   const cat = useMemo(() => (rawCat ? indexCatalog(rawCat, locked, isAdultCat, hidden || []) : null), [rawCat, locked, hidden]);
   const [options, setOptions] = useState(null);
+  const [switcher, setSwitcher] = useState(false);
   const [catTarget, setCatTarget] = useState({ movie: null, series: null }); // "Ver todos" do Início
 
   const say = useCallback((msg) => {
@@ -109,6 +111,46 @@ export default function App() {
     },
     [personId],
   );
+
+  // Capas da Minha Lista: busca sozinha as que faltam (sem pôster do provedor, ou nunca buscadas);
+  // tenta de novo a cada 3 dias as que não acharam nada. Uma de cada vez, em segundo plano.
+  const artRun = useRef('');
+  useEffect(() => {
+    if (!api || !cat || !pdata || !personId) return;
+    const runId = personId + ':' + cat.at;
+    if (artRun.current === runId) return;
+    artRun.current = runId;
+    const now = Date.now();
+    const todo = pdata.myList
+      .filter((k) => k.startsWith('movie:') || k.startsWith('series:'))
+      .filter((k) => {
+        const it = cat.byKey.get(k);
+        const a = pdata.art[k];
+        if (!it) return false;
+        if (a && a.img) return false;
+        if (a && now - (a.at || 0) < 3 * 864e5) return false;
+        return true;
+      })
+      .slice(0, 40);
+    if (!todo.length) return;
+    let alive = true;
+    (async () => {
+      for (const k of todo) {
+        if (!alive) return;
+        const it = cat.byKey.get(k);
+        const a = await findArt(api, k, it.name);
+        if (!alive) return;
+        update((d) => {
+          d.art = { ...d.art, [k]: { img: a.img || '', wide: a.wide || '', at: Date.now() } };
+          return d;
+        });
+      }
+    })();
+    return () => {
+      alive = false;
+      artRun.current = '';
+    };
+  }, [api, cat, personId, pdata && pdata.myList.length]);
 
   const inList = (it) => !!pdata && pdata.myList.some((k) => k === S.itemKey(it));
   const toggleList = (it) => {
@@ -527,7 +569,21 @@ export default function App() {
   return (
     <div className="app">
       <div className="ambient" />
-      <NavBar tab={tab} onTab={setTab} />
+      <NavBar tab={tab} onTab={setTab} person={person} onAvatar={() => setSwitcher(true)} />
+      {switcher && (
+        <PersonSwitcher
+          people={people}
+          current={personId}
+          onClose={() => setSwitcher(false)}
+          onPick={(id) => {
+            setSwitcher(false);
+            if (id !== personId) {
+              choosePerson(id);
+              setDetail(null);
+            }
+          }}
+        />
+      )}
       <main className="main">{body}</main>
       {detail && detail.type === 'movie' && <MovieDetail ctx={ctx} item={detail} onClose={() => setDetail(null)} />}
       {detail && detail.type === 'series' && <SeriesDetail ctx={ctx} item={detail} onClose={() => setDetail(null)} />}
