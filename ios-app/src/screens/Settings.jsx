@@ -241,6 +241,15 @@ function Diagnose({ ctx }) {
     const tests = [];
     if (ch) tests.push(['Canal', ch.name, api.liveUrl(ch.id, 'm3u8')]);
     if (mv) tests.push(['Filme', mv.name, api.movieUrl(mv.id, mv.ext)]);
+    const se = pdata.myList.map((k) => cat.byKey.get(k)).find((x) => x && x.type === 'series') || cat.series[0];
+    if (se) {
+      try {
+        const info = await api.seriesInfo(se.id);
+        const eps = info && info.episodes ? Object.values(info.episodes).flat() : [];
+        const e0 = eps[0];
+        if (e0) tests.push(['Episódio', `${se.name} · ${e0.title || ''}`, api.episodeUrl(e0.id, e0.container_extension)]);
+      } catch {}
+    }
     const out = [];
     setLines([{ k: 'Testando…', v: '' }]);
     const hide = (u) => {
@@ -263,11 +272,14 @@ function Diagnose({ ctx }) {
       } catch (e) {
         out.push({ k: 'Servidor', v: e.message, bad: true });
       }
-      try {
-        const r = await NativePlayer.probe({ url });
-        out.push({ k: 'AVPlayer', v: r.duration > 0 ? `abre (duração ${Math.round(r.duration / 60)} min)` : 'abre (ao vivo)' });
-      } catch (e) {
-        out.push({ k: 'AVPlayer', v: e.message, bad: true });
+      for (const [ua, label] of [['vlc', 'como VLC'], ['none', 'como iOS'], ['safari', 'como Safari']]) {
+        try {
+          const r = await NativePlayer.probe({ url, ua });
+          out.push({ k: `AVPlayer ${label}`, v: r.duration > 0 ? `abre (duração ${Math.round(r.duration / 60)} min)` : 'abre (ao vivo)' });
+        } catch (e) {
+          out.push({ k: `AVPlayer ${label}`, v: e.message, bad: true });
+        }
+        setLines([...out]);
       }
       setLines([...out]);
     }
@@ -275,7 +287,7 @@ function Diagnose({ ctx }) {
   };
   return (
     <>
-      <Row label="Diagnóstico do player" hint="Testa um canal e um filme da sua lista. Se o player não abrir, me mande um print do resultado.">
+      <Row label="Diagnóstico do player" hint="Testa um canal, um filme e um episódio da sua lista. Se o player não abrir, me mande um print do resultado.">
         <Pill onClick={run}>Rodar diagnóstico</Pill>
       </Row>
       {lines && (

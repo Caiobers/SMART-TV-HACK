@@ -67,7 +67,7 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
             call.reject("URL inválida")
             return
         }
-        HeaderProbe.run(url: url, userAgent: NativePlayerPlugin.userAgent) { res in
+        HeaderProbe.run(url: url, userAgent: NativePlayerPlugin.agent(call.getString("ua"))) { res in
             call.resolve(res)
         }
     }
@@ -92,11 +92,25 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
     /// e recusam o "AppleCoreMedia" padrão do AVPlayer (o vídeo não abria no iPad por isso).
     static let userAgent = "VLC/3.0.20 LibVLC/3.0.20"
 
-    static func asset(_ url: URL) -> AVURLAsset {
-        var opts: [String: Any] = ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": userAgent]]
-        if #available(iOS 16.0, *) {
-            opts[AVURLAssetHTTPUserAgentKey] = userAgent
+    static let safariAgent = "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+
+    /// ua: "vlc" (padrão), "safari" ou "none" (o AppleCoreMedia do próprio iOS).
+    static func agent(_ ua: String?) -> String? {
+        switch ua ?? "vlc" {
+        case "none": return nil
+        case "safari": return safariAgent
+        default: return userAgent
         }
+    }
+
+    static func asset(_ url: URL, ua: String? = nil) -> AVURLAsset {
+        guard let agent = agent(ua) else { return AVURLAsset(url: url) }
+        var opts: [String: Any] = ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": agent]]
+        if #available(iOS 16.0, *) {
+            opts[AVURLAssetHTTPUserAgentKey] = agent
+        }
+        return AVURLAsset(url: url, options: opts)
+    }
         return AVURLAsset(url: url, options: opts)
     }
 
@@ -106,7 +120,7 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
             call.reject("URL inválida")
             return
         }
-        let asset = NativePlayerPlugin.asset(url)
+        let asset = NativePlayerPlugin.asset(url, ua: call.getString("ua"))
         asset.loadValuesAsynchronously(forKeys: ["duration"]) {
             var err: NSError?
             if asset.statusOfValue(forKey: "duration", error: &err) == .loaded {
@@ -142,6 +156,7 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
         let title = call.getString("title") ?? ""
         let live = call.getBool("live") ?? false
         let idleMin = call.getInt("idleMin") ?? 0
+        let ua = call.getString("ua")
 
         DispatchQueue.main.async {
             self.finish(error: nil)
@@ -150,7 +165,7 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
             try? session.setCategory(.playback, mode: .moviePlayback)
             try? session.setActive(true)
 
-            let item = AVPlayerItem(asset: NativePlayerPlugin.asset(url))
+            let item = AVPlayerItem(asset: NativePlayerPlugin.asset(url, ua: ua))
             item.preferredForwardBufferDuration = live ? 4 : 0
             let titleItem = AVMutableMetadataItem()
             titleItem.identifier = .commonIdentifierTitle
@@ -366,7 +381,7 @@ final class HeaderProbe: NSObject, URLSessionDataDelegate {
     private var session: URLSession?
     private var timer: Timer?
 
-    static func run(url: URL, userAgent: String, done: @escaping ([String: Any]) -> Void) {
+    static func run(url: URL, userAgent: String?, done: @escaping ([String: Any]) -> Void) {
         let p = HeaderProbe()
         p.done = done
         let cfg = URLSessionConfiguration.ephemeral
@@ -374,7 +389,7 @@ final class HeaderProbe: NSObject, URLSessionDataDelegate {
         let s = URLSession(configuration: cfg, delegate: p, delegateQueue: .main)
         p.session = s
         var req = URLRequest(url: url)
-        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        if let ua = userAgent { req.setValue(ua, forHTTPHeaderField: "User-Agent") }
         s.dataTask(with: req).resume()
         p.timer = Timer.scheduledTimer(withTimeInterval: 20, repeats: false) { _ in p.finish(["ok": false, "error": "Tempo esgotado (20 s)"]) }
     }

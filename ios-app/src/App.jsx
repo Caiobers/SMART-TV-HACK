@@ -275,26 +275,49 @@ export default function App() {
         say('Formato MKV/AVI: o iOS não tem decodificador. Pode não tocar.');
       }
       if (prefs.engine === 'native' && isNativeIOS()) {
-        let sub;
-        try {
-          sub = await NativePlayer.addListener('progress', (d) => !live && saveProgress(meta, d));
-          const nativeSources = sources.filter((u) => !/\.ts(\?|$)/i.test(u));
-          const res = await NativePlayer.play({ url: nativeSources[0] || sources[0], title, startAt, live, idleMin: prefs.idleMin });
-          if (!live) {
-            saveProgress(meta, res);
-            afterPlay(meta, res);
+        const nativeSources = sources.filter((u) => !/\.ts(\?|$)/i.test(u));
+        const url = nativeSources[0] || sources[0];
+        // Filmes/episódios: alguns servidores só entregam o arquivo para certos "players" (User-Agent).
+        // Usa o que funcionou da última vez e, se falhar, descobre outro sem abrir o player.
+        let ua = live ? 'vlc' : prefsRef.current.vodUa || 'vlc';
+        for (let attempt = 0; attempt < 2; attempt++) {
+          let sub;
+          try {
+            sub = await NativePlayer.addListener('progress', (d) => !live && saveProgress(meta, d));
+            const res = await NativePlayer.play({ url, title, startAt, live, idleMin: prefs.idleMin, ua });
+            if (!live) {
+              saveProgress(meta, res);
+              afterPlay(meta, res);
+            }
+            return;
+          } catch (e) {
+            if (sub) sub.remove();
+            sub = null;
+            if (!live && attempt === 0) {
+              say('Procurando um jeito de abrir este vídeo…');
+              let found = null;
+              for (const alt of ['none', 'safari', 'vlc'].filter((x) => x !== ua)) {
+                try {
+                  await NativePlayer.probe({ url, ua: alt });
+                  found = alt;
+                  break;
+                } catch {}
+              }
+              if (found) {
+                ua = found;
+                setPrefs({ ...prefsRef.current, vodUa: found });
+                continue;
+              }
+            }
+            const go = await dialog.confirm('O player nativo não abriu', {
+              sub: `${(e && e.message) || 'Erro desconhecido'}\n\nDá para tentar no player web ou rodar o Diagnóstico em Ajustes › Reprodução.`,
+              ok: 'Player web',
+            });
+            if (!go) return;
+            break;
+          } finally {
+            if (sub) sub.remove();
           }
-          return;
-        } catch (e) {
-          if (sub) sub.remove();
-          sub = null;
-          const go = await dialog.confirm('O player nativo não abriu', {
-            sub: `${(e && e.message) || 'Erro desconhecido'}\n\nDá para tentar no player web ou rodar o Diagnóstico em Ajustes › Reprodução.`,
-            ok: 'Player web',
-          });
-          if (!go) return;
-        } finally {
-          if (sub) sub.remove();
         }
       }
       // Player web: a promessa só termina quando ele fecha (a prévia da TV ao Vivo espera por isso).
