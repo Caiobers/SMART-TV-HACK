@@ -2,6 +2,59 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Art, Pill, useLongPress } from '../components/ui.jsx';
 import { nextEpisodeOf, playEpisode, seasonsOf } from '../lib/actions.js';
 import { isFinished } from '../lib/store.js';
+import { NativePlayer, isNativeIOS } from '../lib/player.js';
+
+// Duração dos episódios descoberta no aparelho (só séries da Minha Lista), guardada entre aberturas.
+const DUR_KEY = 'holos.epdur';
+const readDur = () => {
+  try {
+    return JSON.parse(localStorage.getItem(DUR_KEY) || '{}');
+  } catch {
+    return {};
+  }
+};
+const toSec = (d) => {
+  if (!d) return 0;
+  if (/^\d+$/.test(String(d))) return Number(d) * 60;
+  const p = String(d).split(':').map(Number);
+  return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : p.length === 2 ? p[0] * 60 + p[1] : 0;
+};
+const fmtDur = (sec) => {
+  const m = Math.round(sec / 60);
+  if (!m) return '';
+  return m >= 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}` : `${m} min`;
+};
+
+/** Para as séries da Minha Lista: pergunta ao AVPlayer a duração dos episódios que o servidor não informa. */
+function useEpisodeDurations(ctx, eps, enabled) {
+  const [durs, setDurs] = useState(readDur);
+  useEffect(() => {
+    if (!enabled || !isNativeIOS() || !eps.length) return;
+    const known = readDur();
+    const todo = eps.filter((e) => !toSec(e.dur) && !known[e.id]);
+    if (!todo.length) return;
+    let alive = true;
+    const run = async () => {
+      while (alive && todo.length) {
+        const e = todo.shift();
+        try {
+          const r = await NativePlayer.probe({ url: ctx.api.episodeUrl(e.id, e.ext) });
+          if (r && r.duration > 0) {
+            const all = { ...readDur(), [e.id]: Math.round(r.duration) };
+            localStorage.setItem(DUR_KEY, JSON.stringify(all));
+            if (alive) setDurs(all);
+          }
+        } catch {}
+      }
+    };
+    run();
+    run();
+    return () => {
+      alive = false;
+    };
+  }, [enabled, eps]);
+  return durs;
+}
 
 /** Página da série: temporadas e episódios (get_series_info), com progresso por episódio. */
 export default function SeriesDetail({ ctx, item, onClose }) {
@@ -29,6 +82,7 @@ export default function SeriesDetail({ ctx, item, onClose }) {
   const info = (data && data.info) || {};
   const back = (Array.isArray(info.backdrop_path) && info.backdrop_path[0]) || item.backdrop || info.cover;
   const cur = seasons.find((s) => s.n === season);
+  const durs = useEpisodeDurations(ctx, cur ? cur.eps : [], ctx.inList(item));
   const r = ctx.pdata.ratings['series:' + item.id] || 0;
 
   const sItem = { ...item, wide: back || '' };
@@ -87,7 +141,7 @@ export default function SeriesDetail({ ctx, item, onClose }) {
         <div className="eps">
           {cur &&
             cur.eps.map((e) => (
-              <EpRow key={e.id} ctx={ctx} item={item} e={e} onPlay={(eh) => playEpisode(ctx, sItem, e, eh && !isFinished(eh) ? eh.pos : 0)} />
+               <EpRow key={e.id} ctx={ctx} item={item} e={e} durSec={toSec(e.dur) || durs[e.id] || 0} onPlay={(eh) => playEpisode(ctx, sItem, e, eh && !isFinished(eh) ? eh.pos : 0)} />
             ))}
         </div>
       </div>
@@ -96,7 +150,7 @@ export default function SeriesDetail({ ctx, item, onClose }) {
 }
 
 /** Episódio: toque toca; segurar marca ou desmarca como assistido (igual ao Android). */
-function EpRow({ ctx, item, e, onPlay }) {
+function EpRow({ ctx, item, e, onPlay, durSec }) {
   const eh = ctx.pdata.history['ep:' + e.id];
   const seen = isFinished(eh);
   const p = eh && eh.dur && !seen ? eh.pos / eh.dur : 0;
@@ -117,7 +171,7 @@ function EpRow({ ctx, item, e, onPlay }) {
           {e.episode}. {e.title.replace(item.name, '').replace(/^[\s\-–:]+/, '') || `Episódio ${e.episode}`}
         </div>
         <div className="muted small">
-          {e.dur} {seen ? '· ✓ assistido' : ''}
+          {[fmtDur(durSec || (eh && eh.dur) || 0), seen ? '✓ assistido' : ''].filter(Boolean).join(' · ')}
         </div>
         {e.plot && <div className="ep-plot muted small">{e.plot}</div>}
       </div>

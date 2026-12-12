@@ -13,6 +13,7 @@ import Login from './screens/Login.jsx';
 import MovieDetail from './screens/MovieDetail.jsx';
 import MyList from './screens/MyList.jsx';
 import SeriesDetail from './screens/SeriesDetail.jsx';
+import Search from './screens/Search.jsx';
 import Settings from './screens/Settings.jsx';
 import Who from './screens/Who.jsx';
 
@@ -147,7 +148,7 @@ export default function App() {
       d.pins = had ? d.pins.filter((p) => pinKey(p) !== pinKey(c)) : [...d.pins, { kind: c.kind, id: c.id, name: c.name }];
       return d;
     });
-    say(had ? `${c.name} saiu do Início` : `${c.name} fixada no Início`);
+    say(had ? `${c.name} saiu dos favoritos` : `★ ${c.name} favoritada: aparece no Início e no topo das categorias`);
   };
   const hideKey = (h) => `${h.kind}:${h.type}:${h.id}`;
   const hide = (h) => {
@@ -282,7 +283,7 @@ export default function App() {
           }
           return;
         } catch (e) {
-          say('Player nativo falhou, tentando o player web…');
+          say(`Player nativo: ${(e && e.message) || 'falhou'}. Tentando o player web…`);
         } finally {
           if (sub) sub.remove();
         }
@@ -333,6 +334,14 @@ export default function App() {
     unlocked,
     setUnlocked,
     ask: (title, opts) => setOptions({ title, options: opts }),
+    /** Segurar um título: pergunta se adiciona (ou remove) da Minha Lista. */
+    listMenu: (it) =>
+      setOptions({
+        title: it.name,
+        options: inList(it)
+          ? [{ label: 'Remover da Minha Lista', danger: true, onClick: () => toggleList(it) }]
+          : [{ label: 'Adicionar à Minha Lista', onClick: () => toggleList(it) }],
+      }),
     openCatalog: (kind, cid) => {
       setCatTarget((t) => ({ ...t, [kind]: { cid: cid || '__all', n: Date.now() } }));
       setTab(kind === 'series' ? 'Séries' : 'Filmes');
@@ -391,6 +400,7 @@ export default function App() {
         {tab === 'Séries' && <Catalog ctx={ctx} kind="series" key="series" target={catTarget.series} />}
         {tab === 'TV ao Vivo' && <Live ctx={ctx} />}
         {tab === 'Ajustes' && <Settings ctx={ctx} />}
+        {tab === 'Busca' && <Search ctx={ctx} />}
       </>
     );
   }

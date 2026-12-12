@@ -38,8 +38,39 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
     public let jsName = "NativePlayer"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "play", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "probe", returnType: CAPPluginReturnPromise)
     ]
+
+    /// Mesmo User-Agent do Holos TV do Android: muitos servidores IPTV só liberam players conhecidos
+    /// e recusam o "AppleCoreMedia" padrão do AVPlayer (o vídeo não abria no iPad por isso).
+    static let userAgent = "VLC/3.0.20 LibVLC/3.0.20"
+
+    static func asset(_ url: URL) -> AVURLAsset {
+        var opts: [String: Any] = ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": userAgent]]
+        if #available(iOS 16.0, *) {
+            opts[AVURLAssetHTTPUserAgentKey] = userAgent
+        }
+        return AVURLAsset(url: url, options: opts)
+    }
+
+    /// Duração de um vídeo sem tocar (para mostrar o tempo dos episódios). Resolve { duration } em segundos.
+    @objc func probe(_ call: CAPPluginCall) {
+        guard let raw = call.getString("url"), let url = URL(string: raw) else {
+            call.reject("URL inválida")
+            return
+        }
+        let asset = NativePlayerPlugin.asset(url)
+        asset.loadValuesAsynchronously(forKeys: ["duration"]) {
+            var err: NSError?
+            if asset.statusOfValue(forKey: "duration", error: &err) == .loaded {
+                let d = CMTimeGetSeconds(asset.duration)
+                call.resolve(["duration": d.isFinite ? d : 0])
+            } else {
+                call.reject(err?.localizedDescription ?? "Sem duração")
+            }
+        }
+    }
 
     private var controller: HolosPlayerViewController?
     private var player: AVPlayer?
@@ -73,7 +104,7 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
             try? session.setCategory(.playback, mode: .moviePlayback)
             try? session.setActive(true)
 
-            let item = AVPlayerItem(url: url)
+            let item = AVPlayerItem(asset: NativePlayerPlugin.asset(url))
             item.preferredForwardBufferDuration = live ? 4 : 0
             let titleItem = AVMutableMetadataItem()
             titleItem.identifier = .commonIdentifierTitle

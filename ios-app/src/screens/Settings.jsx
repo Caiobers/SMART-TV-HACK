@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Pill } from '../components/ui.jsx';
+import { Avatar, Pill, pickPhoto } from '../components/ui.jsx';
 import { capabilities, isNativeIOS } from '../lib/player.js';
 import { COLORS, fmtAgo, isFinished, newPerson } from '../lib/store.js';
 import { playLive, resume } from '../lib/actions.js';
@@ -45,6 +45,16 @@ function People({ ctx }) {
         },
       },
       {
+        label: p.photo ? 'Trocar foto' : 'Escolher foto',
+        onClick: async () => {
+          const photo = await pickPhoto();
+          if (photo) setPeople(people.map((x) => (x.id === p.id ? { ...x, photo } : x)));
+        },
+      },
+      ...(p.photo
+        ? [{ label: 'Remover foto', onClick: () => setPeople(people.map((x) => (x.id === p.id ? { ...x, photo: '' } : x))) }]
+        : []),
+      {
         label: 'Editar cor',
         onClick: () => {
           const i = COLORS.indexOf(p.color);
@@ -69,7 +79,7 @@ function People({ ctx }) {
     ]);
   return (
     <Panel eyebrow="Quem está assistindo" title="Pessoas">
-      <p className="muted small">Toque numa pessoa para renomear, mudar a cor ou excluir.</p>
+      <p className="muted small">Toque numa pessoa para escolher a foto, renomear, mudar a cor ou excluir.</p>
       <div className="row-gap wrap">
         <Pill
           onClick={() => {
@@ -86,9 +96,7 @@ function People({ ctx }) {
       <div className="people-row">
         {people.map((p) => (
           <button key={p.id} className="person-chip" onClick={() => menu(p)}>
-            <span className="avatar xs" style={{ background: p.color }}>
-              {p.name.slice(0, 1)}
-            </span>
+            <Avatar p={p} className="avatar xs" />
             {p.name}
             {p.id === ctx.person.id && <span className="muted small"> · agora</span>}
           </button>

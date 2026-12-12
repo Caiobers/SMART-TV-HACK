@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Avatar } from '../components/ui.jsx';
 
 /** "Quem está assistindo?". Sem ninguém cadastrado (versão solta), pede o nome e cria a primeira pessoa. */
 export default function Who({ people, onPick, onCreate }) {
@@ -36,9 +37,7 @@ export default function Who({ people, onPick, onCreate }) {
       <div className="who-row">
         {people.map((p) => (
           <button key={p.id} className="who-item" onClick={() => onPick(p.id)}>
-            <span className="avatar" style={{ background: p.color }}>
-              {p.name.slice(0, 1)}
-            </span>
+            <Avatar p={p} />
             <span className="who-name">{p.name}</span>
           </button>
         ))}

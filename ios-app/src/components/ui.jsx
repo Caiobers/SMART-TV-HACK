@@ -131,6 +131,41 @@ export function Card({ item, shape = 'poster', onClick, progress, badge, sub, on
   );
 }
 
+/** Foto da pessoa (escolhida no próprio aparelho em Ajustes › Pessoas) ou a inicial sobre a cor. */
+export function Avatar({ p, className = 'avatar' }) {
+  return (
+    <span className={className + (p.photo ? ' has-photo' : '')} style={{ background: p.color }}>
+      {p.photo ? <img src={p.photo} alt="" /> : p.name.slice(0, 1)}
+    </span>
+  );
+}
+
+/** Abre o seletor de fotos do iPad e devolve a imagem recortada em quadrado (256 px, JPEG). */
+export function pickPhoto() {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.onchange = () => {
+      const f = input.files && input.files[0];
+      if (!f) return resolve(null);
+      const img = new Image();
+      img.onload = () => {
+        const n = 256;
+        const c = document.createElement('canvas');
+        c.width = c.height = n;
+        const side = Math.min(img.width, img.height);
+        c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, n, n);
+        URL.revokeObjectURL(img.src);
+        resolve(c.toDataURL('image/jpeg', 0.85));
+      };
+      img.onerror = () => resolve(null);
+      img.src = URL.createObjectURL(f);
+    };
+    input.click();
+  });
+}
+
 export const initials = (name) =>
   (name || '?')
     .replace(/[^\p{L}\p{N} ]/gu, ' ')
@@ -224,7 +259,8 @@ export const GearIcon = () => (
   <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
     <path
       fill="currentColor"
-      d="M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1l-.3-2.6h-4l-.4 2.6a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4L4.6 11a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1c.5.4 1.1.7 1.7 1l.4 2.6h4l.3-2.6c.6-.3 1.2-.6 1.7-1l2.4 1 2-3.4-2-1.6zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"
+      fillRule="evenodd"
+      d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.47.47 0 0 0-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87a.47.47 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.48.48 0 0 0-.12-.61l-2.01-1.58zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z"
     />
   </svg>
 );
@@ -267,9 +303,17 @@ export function NavBar({ tab, onTab }) {
           </button>
         ))}
       </nav>
-      <button className={'gear glass' + (tab === 'Ajustes' ? ' on' : '')} onClick={() => onTab('Ajustes')} aria-label="Ajustes">
-        <GearIcon />
-      </button>
+      <div className="nav-actions">
+        <button className={'gear glass' + (tab === 'Busca' ? ' on' : '')} onClick={() => onTab('Busca')} aria-label="Buscar em tudo">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" strokeWidth="2.4" />
+            <path d="M15.5 15.5L21 21" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+          </svg>
+        </button>
+        <button className={'gear glass' + (tab === 'Ajustes' ? ' on' : '')} onClick={() => onTab('Ajustes')} aria-label="Ajustes">
+          <GearIcon />
+        </button>
+      </div>
     </header>
   );
 }
@@ -374,11 +418,11 @@ export function LupaField({ value, onChange, placeholder }) {
 }
 
 /** Campo de busca fixo ("Buscar em Todos os filmes"). */
-export function SearchField({ value, onChange, placeholder }) {
+export function SearchField({ value, onChange, placeholder, autoFocus }) {
   return (
     <div className="search-fixed">
       <SearchIcon />
-      <input value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} autoCorrect="off" enterKeyHint="search" />
+      <input value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} autoCorrect="off" enterKeyHint="search" autoFocus={autoFocus} />
       {value && (
         <button className="x" onClick={() => onChange('')} aria-label="Limpar">
           ✕

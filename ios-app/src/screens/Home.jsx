@@ -18,6 +18,7 @@ export default function Home({ ctx }) {
   const mine = pdata.myList.map((k) => cat.byKey.get(k)).filter(Boolean).map(ctx.withArt);
   const myMovies = mine.filter((x) => x.type === 'movie');
   const mySeries = mine.filter((x) => x.type === 'series');
+  const removeList = (it) => confirm(`Deseja remover ${it.name} da sua lista?`) && ctx.toggleList(it);
 
   const hero = useMemo(() => {
     const relCats = new Set(cat.cats.movie.filter((c) => isReleaseCat(c.name)).map((c) => c.id));
@@ -106,7 +107,7 @@ export default function Home({ ctx }) {
 
       <Shelf title="Minhas Séries">
         {mySeries.length ? (
-          mySeries.map((s) => <Card key={s.id} item={s} onClick={ctx.open} />)
+          mySeries.map((s) => <Card key={s.id} item={s} onClick={ctx.open} onLongPress={removeList} />)
         ) : (
           <EmptyCard title="Adicionar séries" hint="Use + Minha Lista na página do título" onClick={() => ctx.setTab('Séries')} />
         )}
@@ -114,7 +115,7 @@ export default function Home({ ctx }) {
 
       <Shelf title="Meus Filmes">
         {myMovies.length ? (
-          myMovies.map((m) => <Card key={m.id} item={m} onClick={ctx.open} />)
+          myMovies.map((m) => <Card key={m.id} item={m} onClick={ctx.open} onLongPress={removeList} />)
         ) : (
           <EmptyCard title="Adicionar filmes" hint="Use + Minha Lista na página do título" onClick={() => ctx.setTab('Filmes')} />
         )}
@@ -122,14 +123,14 @@ export default function Home({ ctx }) {
 
       <Shelf title="Filmes Adicionados Recentemente">
         {recentMovies.map((m) => (
-          <Card key={m.id} item={m} onClick={ctx.open} />
+          <Card key={m.id} item={m} onClick={ctx.open} onLongPress={ctx.listMenu} />
         ))}
         <SeeAll title="Ver todos os filmes" onClick={() => ctx.openCatalog('movie', null)} />
       </Shelf>
 
       <Shelf title="Séries Adicionadas Recentemente">
         {recentSeries.map((s) => (
-          <Card key={s.id} item={s} onClick={ctx.open} />
+          <Card key={s.id} item={s} onClick={ctx.open} onLongPress={ctx.listMenu} />
         ))}
         <SeeAll title="Ver todas as séries" onClick={() => ctx.openCatalog('series', null)} />
       </Shelf>
@@ -140,7 +141,7 @@ export default function Home({ ctx }) {
             p.kind === 'live' ? (
               <ChannelCard key={it.id} ch={it} onClick={(c) => playLive(ctx, c)} onLongPress={recentMenu} />
             ) : (
-              <Card key={it.id} item={it} onClick={ctx.open} />
+              <Card key={it.id} item={it} onClick={ctx.open} onLongPress={ctx.listMenu} />
             ),
           )}
           {p.kind !== 'live' && (

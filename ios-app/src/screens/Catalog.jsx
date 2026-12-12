@@ -37,7 +37,13 @@ export default function Catalog({ ctx, kind, target }) {
   }, [all, sel, pdata.myList]);
   const items = useMemo(() => (dtq.trim() ? base.filter((x) => matchWords(x.name, dtq)) : base), [base, dtq]);
 
-  const cats = cat.cats[kind].filter((c) => counts.get(c.id) && matchWords(c.name, cq));
+  // Categorias favoritas (★) ficam logo abaixo da Minha Lista; o resto vem depois.
+  const allCats = cat.cats[kind].filter((c) => counts.get(c.id) && matchWords(c.name, cq));
+  const pinnedIds = pdata.pins.filter((p) => p.kind === kind).map((p) => p.id);
+  const cats = [
+    ...pinnedIds.map((id) => allCats.find((c) => c.id === id)).filter(Boolean),
+    ...allCats.filter((c) => !pinnedIds.includes(c.id)),
+  ];
   const allLabel = kind === 'movie' ? 'Todos os filmes' : 'Todas as séries';
   const selName = sel === ALL ? allLabel : sel === MINE ? 'Minha Lista' : (cat.cats[kind].find((c) => c.id === sel) || {}).name || '';
 
@@ -47,7 +53,7 @@ export default function Catalog({ ctx, kind, target }) {
   };
   const pinMenu = (c) =>
     ctx.ask(c.name, [
-      { label: ctx.isPinned({ kind, id: c.id }) ? 'Tirar do Início' : 'Fixar no Início', onClick: () => ctx.togglePin({ kind, id: c.id, name: c.name }) },
+      { label: ctx.isPinned({ kind, id: c.id }) ? '☆ Desfavoritar categoria' : '★ Favoritar categoria (aparece no Início)', onClick: () => ctx.togglePin({ kind, id: c.id, name: c.name }) },
       {
         label: 'Ocultar categoria',
         danger: true,
@@ -75,8 +81,10 @@ export default function Catalog({ ctx, kind, target }) {
           )}
           {cats.map((c) => (
             <Hold key={c.id} className={'cat' + (sel === c.id ? ' on' : '')} onClick={() => pick(c.id)} onLong={() => pinMenu(c)}>
-              {ctx.isPinned({ kind, id: c.id }) ? '★ ' : ''}
-              {c.name}
+              <span>
+                {ctx.isPinned({ kind, id: c.id }) && <span className="cat-star">★ </span>}
+                {c.name}
+              </span>
             </Hold>
           ))}
         </div>
@@ -85,7 +93,7 @@ export default function Catalog({ ctx, kind, target }) {
         <div className="sticky-search">
           <SearchField value={tq} onChange={setTq} placeholder={`Buscar em ${selName}`} />
           {sel !== ALL && sel !== MINE && (
-            <button className="pill pin-btn" onClick={() => pinMenu({ id: sel, name: selName })}>
+            <button className="pill pin-btn" onClick={() => ctx.togglePin({ kind, id: sel, name: selName })} aria-label="Favoritar categoria">
               {ctx.isPinned({ kind, id: sel }) ? '★' : '☆'}
             </button>
           )}
@@ -93,7 +101,7 @@ export default function Catalog({ ctx, kind, target }) {
         <Grid
           items={items}
           render={(it) => (
-            <Card key={it.id} item={it} caption badge={it.rating > 0 ? `★ ${Number(it.rating).toFixed(1)}` : null} onClick={ctx.open} />
+            <Card key={it.id} item={it} caption badge={it.rating > 0 ? `★ ${Number(it.rating).toFixed(1)}` : null} onClick={ctx.open} onLongPress={ctx.listMenu} />
           )}
         />
         {!items.length && (

@@ -74,7 +74,7 @@ export default function MyList({ ctx }) {
       {watched.length > 0 && (
         <Shelf title="Já assistidos">
           {watched.map((it) => (
-            <Card key={it.type + it.id} item={it} badge={rateBadge(it)} onClick={ctx.open} />
+            <Card key={it.type + it.id} item={it} badge={rateBadge(it)} onClick={ctx.open} onLongPress={ctx.listMenu} />
           ))}
         </Shelf>
       )}

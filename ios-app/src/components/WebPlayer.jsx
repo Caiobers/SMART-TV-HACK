@@ -173,7 +173,7 @@ export default function WebPlayer({ sources, title, startAt = 0, live, onClose, 
 
   return (
     <div className="player" onPointerDown={poke}>
-      <video ref={video} playsInline autoPlay controls x-webkit-airplay="allow" />
+      <video ref={video} playsInline autoPlay controls x-webkit-airplay="allow" autopictureinpicture="" />
       <div className={'player-top' + (bar || error ? '' : ' hidden')}>
         <button className="pill" onClick={() => close()}>
           ✕ Fechar
