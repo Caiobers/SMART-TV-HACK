@@ -513,3 +513,14 @@ h2 { font-size: clamp(17px, 1.7vw, 22px); font-weight: 600; }
   gap: 6px;
   margin-top: 10px;
 }
+.prev-logo {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #000;
+  pointer-events: none;
+}
+.prev-logo > * {
+  transform: scale(2.2);
+}

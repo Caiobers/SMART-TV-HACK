@@ -65,10 +65,14 @@ function ChannelRow({ ctx, ch, fav, selected, onSelect, onMenu }) {
 function Preview({ ctx, ch, paused, onFull, prev, onPrev }) {
   const v = useRef(null);
   const [err, setErr] = useState(false);
+  const [shown, setShown] = useState(false); // já tem imagem? Até lá mostra o logo do canal
   useEffect(() => {
     const el = v.current;
     if (!el || !ch) return;
     setErr(false);
+    setShown(false);
+    const onPlay = () => setShown(true);
+    el.addEventListener('playing', onPlay);
     let hls;
     let alive = true;
     const url = liveSources(ctx.api, ch.id, 'm3u8')[0];
@@ -90,6 +94,7 @@ function Preview({ ctx, ch, paused, onFull, prev, onPrev }) {
     return () => {
       alive = false;
       el.removeEventListener('error', onErr);
+      el.removeEventListener('playing', onPlay);
       if (hls) hls.destroy();
       el.removeAttribute('src');
       el.load();
@@ -106,6 +111,11 @@ function Preview({ ctx, ch, paused, onFull, prev, onPrev }) {
     <div className="preview glass">
       <div className="prev-video" onClick={onFull}>
         <video ref={v} playsInline autoPlay muted={false} />
+        {!shown && !err && (
+          <div className="prev-logo">
+            <ChannelLogo ch={ch} />
+          </div>
+        )}
         {err && <div className="prev-msg">Prévia indisponível. Toque para abrir em tela cheia.</div>}
         <div className="prev-full">⤢ Tela cheia</div>
       </div>
@@ -178,7 +188,12 @@ export default function Live({ ctx }) {
     if (sel === ALL) return cat.live;
     return cat.live.filter((x) => x.cat === sel);
   }, [cat, sel, pdata.favs, pdata.history]);
-  const items = useMemo(() => (q.trim() ? base.filter((x) => matchWords(x.name, q)) : base), [base, q]);
+  // Como no Android: buscando em Favoritos/Vistos, procura em todos os canais.
+  const items = useMemo(() => {
+    if (!q.trim()) return base;
+    const pool = sel === FAV || sel === RECENT ? cat.live : base;
+    return pool.filter((x) => matchWords(x.name, q));
+  }, [base, q, sel, cat]);
   const cats = cat.cats.live.filter((c) => counts.get(c.id) && matchWords(c.name, cq));
   const ch = chosen || items[0] || null;
   // Canal anterior: o último canal diferente que foi aberto/visto (tecla "voltar canal" do controle).
@@ -263,7 +278,7 @@ export default function Live({ ctx }) {
           ))}
           {!items.length && (
             <div className="center-msg small">
-              {sel === FAV ? 'Toque em Favoritar canal na prévia.' : sel === RECENT ? 'Os canais que você abrir aparecem aqui.' : 'Nenhum canal aqui.'}
+              {q.trim() ? `Nenhum canal encontrado para "${q.trim()}".` : sel === FAV ? 'Toque em Favoritar canal na prévia.' : sel === RECENT ? 'Os canais que você abrir aparecem aqui.' : 'Nenhum canal aqui.'}
             </div>
           )}
           {items.length > 400 && <div className="muted small center">Use a busca para achar os outros {items.length - 400} canais.</div>}
