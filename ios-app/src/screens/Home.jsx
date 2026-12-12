@@ -53,7 +53,7 @@ export default function Home({ ctx }) {
     })
     .filter((p) => p.items.length);
   const h = hero[Math.min(i, hero.length - 1)];
-  const eyebrow = h && (ctx.inList(h) ? 'Da sua Minha Lista' : h.type === 'series' ? 'Série em destaque' : 'Adicionado recentemente');
+  const eyebrow = h && (ctx.inList(h) ? 'De Minha Lista' : h.type === 'series' ? 'Série em destaque' : 'Adicionado recentemente');
 
   const favMenu = (c) =>
     dialog.confirm(`Remover ${c.name} dos favoritos?`, { ok: 'Remover', danger: true }).then((ok) => ok && ctx.toggleFav(c));

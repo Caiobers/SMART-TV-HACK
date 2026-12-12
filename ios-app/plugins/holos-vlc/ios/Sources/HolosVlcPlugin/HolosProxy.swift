@@ -1,11 +1,14 @@
 import Foundation
 import Network
 
-/// Proxy HTTP local (127.0.0.1) que busca o vídeo pela conexão do próprio app (URLSession) e entrega
-/// ao player. Resolve o caso do provedor que redireciona filmes para servidores cujo nome o player
-/// (AVPlayer/VLC) não consegue resolver (erro -1003), enquanto o URLSession do app consegue.
-/// Suporta Range (avançar/voltar), HEAD e repete o pedido se o servidor de destino falhar antes de
-/// responder (o provedor sorteia outro servidor a cada pedido).
+/// Proxy HTTP local (127.0.0.1) entre o player e o provedor.
+///
+/// O provedor manda cada filme para um servidor sorteado (rok.tjkesportes.xyz, www-fontedecanais…),
+/// e a operadora bloqueia esses nomes no DNS: o player recebe "servidor não encontrado" (-1003).
+/// Aqui o app descobre o IP por DNS seguro (DNS-over-HTTPS da Cloudflare/Google), conecta direto nesse
+/// IP mandando o nome certo no cabeçalho Host, segue os redirecionamentos sozinho e repassa os bytes
+/// ao player sem mexer neles (Range, avançar/voltar e tudo mais funcionam). Se o servidor sorteado
+/// falhar, pede de novo ao provedor (vem outro).
 final class HolosProxy {
     static let shared = HolosProxy()
 
@@ -43,7 +46,7 @@ final class HolosProxy {
                 params.requiredLocalEndpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: .any)
                 let l = try NWListener(using: params)
                 l.newConnectionHandler = { conn in
-                    ProxyConnection(conn: conn, proxy: self).begin()
+                    ProxyConnection(client: conn, proxy: self).begin()
                 }
                 l.stateUpdateHandler = { [weak self] state in
                     guard let self = self else { return }
@@ -74,44 +77,94 @@ final class HolosProxy {
     }
 }
 
-/// Uma conexão do player: lê o pedido, busca no servidor e devolve os bytes com controle de fluxo.
-final class ProxyConnection: NSObject, URLSessionDataDelegate {
-    private let conn: NWConnection
+/// DNS seguro (DNS-over-HTTPS), que a operadora não consegue bloquear. Guarda as respostas por 10 min.
+enum SafeDNS {
+    private static let lock = NSLock()
+    private static var cache: [String: (String, Date)] = [:]
+
+    static func isIP(_ host: String) -> Bool {
+        host.contains(":") || host.range(of: "^[0-9.]+$", options: .regularExpression) != nil
+    }
+
+    static func resolve(_ host: String, done: @escaping (String?) -> Void) {
+        if isIP(host) { return done(host) }
+        lock.lock()
+        let hit = cache[host]
+        lock.unlock()
+        if let hit = hit, Date().timeIntervalSince(hit.1) < 600 { return done(hit.0) }
+        let enc = host.addingPercentEncoding(withAllowedCharacters: .urlHostAllowed) ?? host
+        let servers = [
+            "https://1.1.1.1/dns-query?name=\(enc)&type=A",
+            "https://8.8.8.8/resolve?name=\(enc)&type=A",
+            "https://1.0.0.1/dns-query?name=\(enc)&type=A"
+        ]
+        query(servers, host: host, done: done)
+    }
+
+    private static func query(_ servers: [String], host: String, done: @escaping (String?) -> Void) {
+        guard let first = servers.first, let url = URL(string: first) else { return done(nil) }
+        var req = URLRequest(url: url)
+        req.setValue("application/dns-json", forHTTPHeaderField: "Accept")
+        req.timeoutInterval = 6
+        URLSession.shared.dataTask(with: req) { data, _, _ in
+            var ip: String?
+            if let data = data,
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let answers = json["Answer"] as? [[String: Any]] {
+                ip = answers.first(where: { ($0["type"] as? Int) == 1 })?["data"] as? String
+            }
+            if let ip = ip {
+                lock.lock()
+                cache[host] = (ip, Date())
+                lock.unlock()
+                done(ip)
+            } else {
+                query(Array(servers.dropFirst()), host: host, done: done)
+            }
+        }.resume()
+    }
+}
+
+/// Uma conexão do player: lê o pedido, busca no servidor (seguindo redirecionamentos) e repassa a
+/// resposta crua. O próximo pedaço só é lido do servidor quando o player recebeu o anterior, então a
+/// memória não cresce.
+final class ProxyConnection {
+    private let client: NWConnection
     private let proxy: HolosProxy
     private let queue = DispatchQueue(label: "holos.proxy.conn")
+    private var upstream: NWConnection?
     private var buffer = Data()
-    private var session: URLSession?
-    private var task: URLSessionDataTask?
-    private var request: URLRequest?
-    private var isHead = false
-    private var responded = false
+    private var upBuffer = Data()
+    private var method = "GET"
+    private var rangeHeaders: [String] = []
+    private var origin: URL?
+    private var userAgent = ""
+    private var redirects = 0
     private var attempts = 0
-    private var pending = 0
-    private var suspended = false
     private var closed = false
     private var keepSelf: ProxyConnection?
 
-    init(conn: NWConnection, proxy: HolosProxy) {
-        self.conn = conn
+    init(client: NWConnection, proxy: HolosProxy) {
+        self.client = client
         self.proxy = proxy
     }
 
     func begin() {
         keepSelf = self
-        conn.stateUpdateHandler = { [weak self] state in
+        client.stateUpdateHandler = { [weak self] state in
             switch state {
-            case .failed, .cancelled:
-                self?.shutdown()
-            default:
-                break
+            case .failed, .cancelled: self?.shutdown()
+            default: break
             }
         }
-        conn.start(queue: queue)
+        client.start(queue: queue)
         readHead()
     }
 
+    // MARK: Pedido do player
+
     private func readHead() {
-        conn.receive(minimumIncompleteLength: 1, maximumLength: 16384) { [weak self] data, _, isComplete, error in
+        client.receive(minimumIncompleteLength: 1, maximumLength: 16384) { [weak self] data, _, isComplete, error in
             guard let self = self else { return }
             if let d = data { self.buffer.append(d) }
             if let range = self.buffer.range(of: Data("\r\n\r\n".utf8)) {
@@ -126,15 +179,11 @@ final class ProxyConnection: NSObject, URLSessionDataDelegate {
         }
     }
 
-    /// O player fechou a conexão (avançou para outro ponto ou fechou o vídeo): cancela o download.
+    /// O player fechou (avançou para outro ponto ou fechou o vídeo): larga o servidor também.
     private func watchClose() {
-        conn.receive(minimumIncompleteLength: 1, maximumLength: 4096) { [weak self] _, _, isComplete, error in
+        client.receive(minimumIncompleteLength: 1, maximumLength: 4096) { [weak self] _, _, isComplete, error in
             guard let self = self else { return }
-            if isComplete || error != nil {
-                self.shutdown()
-            } else {
-                self.watchClose()
-            }
+            if isComplete || error != nil { self.shutdown() } else { self.watchClose() }
         }
     }
 
@@ -142,116 +191,177 @@ final class ProxyConnection: NSObject, URLSessionDataDelegate {
         let lines = head.components(separatedBy: "\r\n")
         let parts = (lines.first ?? "").split(separator: " ")
         guard parts.count >= 2 else { return reply(status: 400) }
-        isHead = parts[0].uppercased() == "HEAD"
-        let path = String(parts[1])
-        let name = path.split(separator: "/").last.map(String.init) ?? ""
+        method = parts[0].uppercased() == "HEAD" ? "HEAD" : "GET"
+        let name = String(parts[1]).split(separator: "/").last.map(String.init) ?? ""
         let token = name.split(separator: ".").first.map(String.init) ?? ""
         guard let target = proxy.target(for: token) else { return reply(status: 404) }
-        let (url, ua) = target
-
-        var req = URLRequest(url: url)
-        req.httpMethod = isHead ? "HEAD" : "GET"
-        req.setValue(ua, forHTTPHeaderField: "User-Agent")
-        req.timeoutInterval = 30
+        origin = target.0
+        userAgent = target.1
         for line in lines.dropFirst() {
-            guard let colon = line.firstIndex(of: ":") else { continue }
-            let key = line[..<colon].trimmingCharacters(in: .whitespaces)
-            let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            if key.lowercased() == "range" || key.lowercased() == "if-range" {
-                req.setValue(value, forHTTPHeaderField: key)
-            }
+            let l = line.lowercased()
+            if l.hasPrefix("range:") || l.hasPrefix("if-range:") { rangeHeaders.append(line) }
         }
-        request = req
-        startTask()
+        fetch(target.0)
     }
 
-    private func startTask() {
-        guard let req = request, !closed else { return }
+    // MARK: Servidor
+
+    private func fetch(_ url: URL) {
+        guard !closed else { return }
+        guard let host = url.host, redirects <= 8 else { return retryOrFail() }
+        let https = url.scheme?.lowercased() == "https"
+        let port = url.port ?? (https ? 443 : 80)
+        if https {
+            // HTTPS precisa do nome para o certificado: conecta pelo nome mesmo.
+            connect(url: url, endpoint: host, port: port, tls: true)
+            return
+        }
+        SafeDNS.resolve(host) { [weak self] ip in
+            self?.queue.async {
+                self?.connect(url: url, endpoint: ip ?? host, port: port, tls: false)
+            }
+        }
+    }
+
+    private func connect(url: URL, endpoint: String, port: Int, tls: Bool) {
+        guard !closed, let nwPort = NWEndpoint.Port(rawValue: UInt16(clamping: port)) else { return retryOrFail() }
+        upstream?.cancel()
+        upBuffer = Data()
+        let conn = NWConnection(host: NWEndpoint.Host(endpoint), port: nwPort, using: tls ? .tls : .tcp)
+        upstream = conn
+        var started = false
+        conn.stateUpdateHandler = { [weak self] state in
+            guard let self = self, self.upstream === conn else { return }
+            switch state {
+            case .ready:
+                if !started {
+                    started = true
+                    self.sendRequest(url: url, on: conn)
+                }
+            case .failed, .waiting:
+                if !started {
+                    started = true
+                    conn.cancel()
+                    self.retryOrFail()
+                }
+            default:
+                break
+            }
+        }
+        conn.start(queue: queue)
+    }
+
+    private func sendRequest(url: URL, on conn: NWConnection) {
+        let comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        var path = comps?.percentEncodedPath ?? "/"
+        if path.isEmpty { path = "/" }
+        if let q = comps?.percentEncodedQuery, !q.isEmpty { path += "?" + q }
+        var hostHeader = url.host ?? ""
+        if let p = url.port { hostHeader += ":\(p)" }
+        var req = "\(method) \(path) HTTP/1.1\r\n"
+        req += "Host: \(hostHeader)\r\n"
+        req += "User-Agent: \(userAgent)\r\n"
+        req += "Accept: */*\r\n"
+        req += "Icy-MetaData: 0\r\n"
+        for h in rangeHeaders { req += h + "\r\n" }
+        req += "Connection: close\r\n\r\n"
+        conn.send(content: Data(req.utf8), completion: .contentProcessed { [weak self] error in
+            guard let self = self else { return }
+            if error != nil { self.retryOrFail() } else { self.readUpstreamHead(url: url, on: conn) }
+        })
+        // Servidor que não responde em 20 s: tenta outro.
+        queue.asyncAfter(deadline: .now() + 20) { [weak self] in
+            guard let self = self, self.upstream === conn, !self.closed, !self.headSent else { return }
+            conn.cancel()
+            self.retryOrFail()
+        }
+    }
+
+    private var headSent = false
+
+    private func readUpstreamHead(url: URL, on conn: NWConnection) {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
+            guard let self = self, self.upstream === conn, !self.closed else { return }
+            if let d = data { self.upBuffer.append(d) }
+            guard let end = self.upBuffer.range(of: Data("\r\n\r\n".utf8)) else {
+                if isComplete || error != nil || self.upBuffer.count > 65536 {
+                    conn.cancel()
+                    self.retryOrFail()
+                } else {
+                    self.readUpstreamHead(url: url, on: conn)
+                }
+                return
+            }
+            let head = String(decoding: self.upBuffer[..<end.lowerBound], as: UTF8.self)
+            let lines = head.components(separatedBy: "\r\n")
+            let status = Int((lines.first ?? "").split(separator: " ").dropFirst().first ?? "") ?? 0
+            if [301, 302, 303, 307, 308].contains(status),
+               let loc = lines.first(where: { $0.lowercased().hasPrefix("location:") }) {
+                let value = loc.dropFirst("location:".count).trimmingCharacters(in: .whitespaces)
+                conn.cancel()
+                if let next = URL(string: value, relativeTo: url)?.absoluteURL {
+                    self.redirects += 1
+                    self.fetch(next)
+                } else {
+                    self.retryOrFail()
+                }
+                return
+            }
+            if status >= 500 && self.attempts < 3 {
+                conn.cancel()
+                self.retryOrFail()
+                return
+            }
+            // Repassa a resposta crua ao player (cabeçalho + o que já chegou do corpo).
+            self.headSent = true
+            let first = self.upBuffer
+            self.upBuffer = Data()
+            self.client.send(content: first, completion: .contentProcessed { [weak self] error in
+                guard let self = self else { return }
+                if error != nil { return self.shutdown() }
+                if isComplete || self.method == "HEAD" { return self.finish() }
+                self.pump(conn)
+            })
+        }
+    }
+
+    private func pump(_ conn: NWConnection) {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 262144) { [weak self] data, _, isComplete, error in
+            guard let self = self, !self.closed else { return }
+            if let d = data, !d.isEmpty {
+                self.client.send(content: d, completion: .contentProcessed { [weak self] err in
+                    guard let self = self else { return }
+                    if err != nil { return self.shutdown() }
+                    if isComplete || error != nil { return self.finish() }
+                    self.pump(conn)
+                })
+            } else if isComplete || error != nil {
+                self.finish()
+            } else {
+                self.pump(conn)
+            }
+        }
+    }
+
+    /// Falhou antes de responder: pede de novo ao provedor (ele sorteia outro servidor), até 3 vezes.
+    private func retryOrFail() {
+        guard !closed, !headSent else { return }
         attempts += 1
-        let cfg = URLSessionConfiguration.default
-        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
-        cfg.urlCache = nil
-        let delegateQueue = OperationQueue()
-        delegateQueue.maxConcurrentOperationCount = 1
-        delegateQueue.underlyingQueue = queue
-        let s = URLSession(configuration: cfg, delegate: self, delegateQueue: delegateQueue)
-        session = s
-        let t = s.dataTask(with: req)
-        task = t
-        t.resume()
+        if attempts < 4, let o = origin {
+            redirects = 0
+            fetch(o)
+        } else {
+            reply(status: 502)
+        }
     }
 
     private func reply(status: Int) {
-        let text = "HTTP/1.1 \(status) Erro\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-        conn.send(content: Data(text.utf8), completion: .contentProcessed { [weak self] _ in self?.shutdown() })
+        let text = "HTTP/1.1 \(status) Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        client.send(content: Data(text.utf8), completion: .contentProcessed { [weak self] _ in self?.shutdown() })
     }
 
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
-                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        guard !closed else { return completionHandler(.cancel) }
-        responded = true
-        let h = response as? HTTPURLResponse
-        let status = h?.statusCode ?? 200
-        let reason = status == 206 ? "Partial Content" : (status < 400 ? "OK" : "Error")
-        var head = "HTTP/1.1 \(status) \(reason)\r\n"
-        let fields = h?.allHeaderFields ?? [:]
-        func field(_ name: String) -> String? {
-            for (k, v) in fields where (k as? String)?.lowercased() == name.lowercased() { return v as? String }
-            return nil
-        }
-        head += "Content-Type: \(field("Content-Type") ?? response.mimeType ?? "video/mp4")\r\n"
-        if let len = field("Content-Length") {
-            head += "Content-Length: \(len)\r\n"
-        } else if response.expectedContentLength > 0 {
-            head += "Content-Length: \(response.expectedContentLength)\r\n"
-        }
-        if let cr = field("Content-Range") { head += "Content-Range: \(cr)\r\n" }
-        head += "Accept-Ranges: \(field("Accept-Ranges") ?? "bytes")\r\n"
-        head += "Connection: close\r\n\r\n"
-        conn.send(content: Data(head.utf8), completion: .contentProcessed { _ in })
-        completionHandler(isHead ? .cancel : .allow)
-        if isHead { finishStream() }
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        guard !closed else { return }
-        pending += data.count
-        let count = data.count
-        conn.send(content: data, completion: .contentProcessed { [weak self] error in
-            guard let self = self else { return }
-            self.queue.async {
-                self.pending -= count
-                if error != nil {
-                    self.shutdown()
-                } else if self.suspended && self.pending < 2_000_000 {
-                    self.suspended = false
-                    self.task?.resume()
-                }
-            }
-        })
-        // Controle de fluxo: não acumula mais de ~8 MB na memória se o player ler devagar.
-        if pending > 8_000_000 && !suspended {
-            suspended = true
-            dataTask.suspend()
-        }
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        guard !closed else { return }
-        if error != nil && !responded && attempts < 3 {
-            // O servidor sorteado falhou antes de responder: pede de novo (vem outro servidor).
-            self.session?.finishTasksAndInvalidate()
-            startTask()
-            return
-        }
-        if !responded {
-            return reply(status: 502)
-        }
-        finishStream()
-    }
-
-    private func finishStream() {
-        conn.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { [weak self] _ in
+    private func finish() {
+        client.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { [weak self] _ in
             self?.shutdown()
         })
     }
@@ -260,10 +370,9 @@ final class ProxyConnection: NSObject, URLSessionDataDelegate {
         queue.async {
             guard !self.closed else { return }
             self.closed = true
-            self.task?.cancel()
-            self.session?.invalidateAndCancel()
-            self.session = nil
-            self.conn.cancel()
+            self.upstream?.cancel()
+            self.upstream = nil
+            self.client.cancel()
             self.keepSelf = nil
         }
     }
