@@ -471,3 +471,45 @@ h2 { font-size: clamp(17px, 1.7vw, 22px); font-weight: 600; }
 .see-all { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 12px; text-align: center; background: rgba(255, 255, 255, 0.04); }
 .see-all-arrow { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; font-size: 30px; line-height: 1; background: rgba(255, 255, 255, 0.12); }
 .login-card .pill { justify-content: center; }
+
+/* ---------- próximo episódio, "tem alguém assistindo?", ocultos ---------- */
+.upnext {
+  position: fixed;
+  right: max(24px, env(safe-area-inset-right));
+  bottom: max(24px, env(safe-area-inset-bottom));
+  z-index: 60;
+  width: min(420px, calc(100vw - 48px));
+  padding: 18px 20px;
+  border-radius: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.upnext-title {
+  font-weight: 600;
+  font-size: 17px;
+}
+.player-msg.idle {
+  pointer-events: auto;
+  background: rgba(10, 10, 12, 0.82);
+  padding: 24px 28px;
+  border-radius: 20px;
+  text-align: center;
+}
+.player-msg.idle h2 {
+  margin: 0 0 4px;
+}
+.opt-sub {
+  margin: -4px 0 8px;
+}
+.badge.seen {
+  left: auto;
+  right: 8px;
+  background: rgba(52, 199, 89, 0.9);
+}
+.hist-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}

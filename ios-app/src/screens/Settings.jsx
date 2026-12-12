@@ -118,9 +118,107 @@ function Account({ ctx }) {
       >
         <Pill onClick={() => ctx.refresh(true)}>{ctx.loading ? ctx.loading + '…' : 'Atualizar agora'}</Pill>
       </Row>
+      <ArtRefresh ctx={ctx} />
       <Row label="Trocar de lista" hint="Sai desta conta e pede servidor, usuário e senha de novo.">
         <Pill onClick={() => confirm('Sair desta lista?') && ctx.logout()}>Trocar lista</Pill>
       </Row>
+    </Panel>
+  );
+}
+
+/** Busca de novo as capas dos títulos da Minha Lista (pôster em alta e imagem larga), como no Android. */
+function ArtRefresh({ ctx }) {
+  const [busy, setBusy] = useState('');
+  const run = async () => {
+    const keys = ctx.pdata.myList.filter((k) => k.startsWith('movie:') || k.startsWith('series:'));
+    if (!keys.length) return ctx.say('A Minha Lista está vazia.');
+    const art = {};
+    let n = 0;
+    for (const k of keys) {
+      setBusy(`${++n} de ${keys.length}`);
+      const [type, id] = k.split(':');
+      try {
+        const o = type === 'movie' ? await ctx.api.vodInfo(id) : await ctx.api.seriesInfo(id);
+        const info = (o && o.info) || {};
+        const back = Array.isArray(info.backdrop_path) ? info.backdrop_path[0] : info.backdrop_path;
+        const img = type === 'movie' ? info.movie_image || info.cover_big : info.cover || info.cover_big;
+        if (img || back) art[k] = { img: img || '', wide: back || '', at: Date.now() };
+      } catch {}
+    }
+    ctx.update((d) => {
+      d.art = { ...d.art, ...art };
+      return d;
+    });
+    setBusy('');
+    ctx.say(`Capas atualizadas: ${Object.keys(art).length} de ${keys.length}`);
+  };
+  return (
+    <Row label="Atualizar capas da Minha Lista" hint="Baixa de novo os pôsteres em alta e as imagens largas dos seus títulos.">
+      <Pill onClick={() => !busy && run()}>{busy ? `Atualizando ${busy}…` : 'Atualizar capas'}</Pill>
+    </Row>
+  );
+}
+
+function Choice({ value, options, onPick }) {
+  return options.map(([v, label]) => (
+    <Pill key={label} on={value === v} onClick={() => onPick(v)}>
+      {label}
+    </Pill>
+  ));
+}
+
+/** Timer e automático (igual à seção do Android). */
+function Timer({ ctx }) {
+  const { prefs, setPrefs } = ctx;
+  const set = (k, v) => setPrefs({ ...prefs, [k]: v });
+  return (
+    <>
+      <Panel eyebrow="Timer" title="Tem alguém assistindo?">
+        <p className="muted small">Com o vídeo pausado por esse tempo, aparece a pergunta. Sem resposta em 5 minutos, o vídeo fecha.</p>
+        <div className="row-gap wrap">
+          <Choice value={prefs.idleMin} options={[[0, 'Desligado'], [15, '15 min'], [30, '30 min'], [60, '60 min']]} onPick={(v) => set('idleMin', v)} />
+        </div>
+      </Panel>
+      <Panel eyebrow="Séries" title="Próximo episódio automático">
+        <p className="muted small">No fim do episódio, o próximo começa sozinho depois de 10 segundos (dá para começar na hora ou cancelar).</p>
+        <div className="row-gap wrap">
+          <Choice value={!!prefs.autoNext} options={[[true, 'Ligado'], [false, 'Desligado']]} onPick={(v) => set('autoNext', v)} />
+        </div>
+      </Panel>
+      <Panel eyebrow="Filmes e séries" title="Marcar como assistido">
+        <p className="muted small">
+          Depois de ver essa parte do filme ou episódio, ele fica marcado como assistido e sai do Continuar Assistindo. Segurar o dedo num
+          episódio também marca ou desmarca.
+        </p>
+        <div className="row-gap wrap">
+          <Choice value={prefs.seenPct} options={[[85, '85%'], [91, '91%'], [95, '95%'], [0, 'Só no fim']]} onPick={(v) => set('seenPct', v)} />
+        </div>
+      </Panel>
+    </>
+  );
+}
+
+const KIND_LABEL = { movie: 'Filmes', series: 'Séries', live: 'TV ao Vivo' };
+
+/** Ocultos: canais e categorias escondidos (segurar o dedo › Ocultar). Toque para mostrar de novo. */
+function Hidden({ ctx }) {
+  const list = ctx.pdata.hidden;
+  return (
+    <Panel eyebrow="Ocultos" title="Canais e categorias ocultos">
+      <p className="muted small">Segure o dedo num canal ou categoria e escolha Ocultar. Toque aqui para mostrar de novo.</p>
+      {!list.length && <div className="muted">Nada oculto.</div>}
+      <div className="hist-list">
+        {list.map((h) => (
+          <button key={`${h.kind}:${h.type}:${h.id}`} className="hist-row" onClick={() => (ctx.unhide(h), ctx.say(`${h.name} voltou`))}>
+            <span className="type-tag">{h.type === 'cat' ? 'Categoria' : 'Canal'}</span>
+            <span className="hist-text">
+              <span className="hist-name">{h.name}</span>
+              <span className="muted small">{KIND_LABEL[h.kind]}</span>
+            </span>
+            <span className="muted small">Mostrar</span>
+          </button>
+        ))}
+      </div>
     </Panel>
   );
 }
@@ -318,7 +416,9 @@ const CARDS = [
   ['people', 'Pessoas', (ctx) => `${ctx.people.map((p) => p.name).join(' e ')}, quem pergunta ao abrir`],
   ['account', 'Sua lista', () => 'Conta, atualizar e trocar de lista'],
   ['playback', 'Reprodução', () => 'Formato dos canais ao vivo e player'],
+  ['timer', 'Timer e automático', (ctx) => `Próximo episódio ${ctx.prefs.autoNext ? 'ligado' : 'desligado'} · assistido em ${ctx.prefs.seenPct ? ctx.prefs.seenPct + '%' : 'só no fim'}`],
   ['parental', 'Controle parental', () => 'PIN para conteúdo adulto'],
+  ['hidden', 'Ocultos', (ctx) => (ctx.pdata.hidden.length ? `${ctx.pdata.hidden.length} oculto(s)` : 'Canais e categorias escondidos')],
   ['history', 'Histórico', () => 'O que foi assistido'],
 ];
 
@@ -336,6 +436,8 @@ export default function Settings({ ctx }) {
         {open === 'account' && <Account ctx={ctx} />}
         {open === 'playback' && <Playback ctx={ctx} />}
         {open === 'parental' && <Parental ctx={ctx} />}
+        {open === 'timer' && <Timer ctx={ctx} />}
+        {open === 'hidden' && <Hidden ctx={ctx} />}
         {open === 'history' && <History ctx={ctx} />}
       </div>
     );

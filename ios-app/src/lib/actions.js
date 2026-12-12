@@ -6,8 +6,37 @@ export function playMovie(ctx, m, startAt = 0) {
     sources: [ctx.api.movieUrl(m.id, m.ext)],
     title: m.name,
     startAt,
-    meta: { key: 'movie:' + m.id, type: 'movie', id: m.id, name: m.name, img: m.img, ext: m.ext },
+    meta: { key: 'movie:' + m.id, type: 'movie', id: m.id, name: m.name, img: m.img, wide: m.wide || '', ext: m.ext },
   });
+}
+
+/** Temporadas e episódios de um get_series_info, já em ordem. */
+export function seasonsOf(data) {
+  const eps = (data && data.episodes) || {};
+  return Object.keys(eps)
+    .sort((a, b) => Number(a) - Number(b))
+    .map((s) => ({
+      n: s,
+      eps: (Array.isArray(eps[s]) ? eps[s] : Object.values(eps[s]))
+        .map((e) => ({
+          id: String(e.id),
+          title: e.title || '',
+          season: Number(e.season || s),
+          episode: Number(e.episode_num) || 0,
+          ext: e.container_extension || 'mp4',
+          img: (e.info && e.info.movie_image) || '',
+          plot: (e.info && e.info.plot) || '',
+          dur: (e.info && e.info.duration) || '',
+        }))
+        .sort((a, b) => a.episode - b.episode),
+    }));
+}
+
+/** Episódio seguinte ao epId (pula para a próxima temporada no fim), ou null. */
+export function nextEpisodeOf(seasons, epId) {
+  const all = seasons.flatMap((s) => s.eps);
+  const i = all.findIndex((e) => e.id === String(epId));
+  return i >= 0 && i + 1 < all.length ? all[i + 1] : null;
 }
 
 /** ep: {id, title, season, episode, ext}; series: item da lista. */
@@ -23,6 +52,7 @@ export function playEpisode(ctx, series, ep, startAt = 0) {
       id: series.id,
       name: series.name,
       img: series.img,
+      wide: ep.img || series.wide || '',
       epId: ep.id,
       epLabel: label,
       epTitle: ep.title || '',
@@ -35,7 +65,7 @@ export function playEpisode(ctx, series, ep, startAt = 0) {
 
 export function playLive(ctx, ch) {
   ctx.markLive(ch);
-  return ctx.play({ sources: liveSources(ctx.api, ch.id, ctx.prefs.liveFormat), title: ch.name, live: true });
+  return ctx.play({ sources: liveSources(ctx.api, ch.id, ctx.prefs.liveFormat), title: ch.name, live: true, meta: { type: 'live', id: ch.id } });
 }
 
 /** Retoma um item do histórico (Continuar Assistindo). */

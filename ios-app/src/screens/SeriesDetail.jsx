@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Art, Pill } from '../components/ui.jsx';
-import { playEpisode } from '../lib/actions.js';
+import { Art, Pill, useLongPress } from '../components/ui.jsx';
+import { nextEpisodeOf, playEpisode, seasonsOf } from '../lib/actions.js';
 import { isFinished } from '../lib/store.js';
 
 /** Página da série: temporadas e episódios (get_series_info), com progresso por episódio. */
@@ -19,24 +19,7 @@ export default function SeriesDetail({ ctx, item, onClose }) {
     };
   }, [item.id]);
 
-  const seasons = useMemo(() => {
-    const eps = (data && data.episodes) || {};
-    return Object.keys(eps)
-      .sort((a, b) => Number(a) - Number(b))
-      .map((s) => ({
-        n: s,
-        eps: (Array.isArray(eps[s]) ? eps[s] : Object.values(eps[s])).map((e) => ({
-          id: String(e.id),
-          title: e.title || '',
-          season: Number(e.season || s),
-          episode: Number(e.episode_num) || 0,
-          ext: e.container_extension || 'mp4',
-          img: (e.info && e.info.movie_image) || '',
-          plot: (e.info && e.info.plot) || '',
-          dur: (e.info && e.info.duration) || '',
-        })),
-      }));
-  }, [data]);
+  const seasons = useMemo(() => seasonsOf(data), [data]);
 
   const h = ctx.pdata.history['series:' + item.id];
   useEffect(() => {
@@ -48,7 +31,11 @@ export default function SeriesDetail({ ctx, item, onClose }) {
   const cur = seasons.find((s) => s.n === season);
   const r = ctx.pdata.ratings['series:' + item.id] || 0;
 
-  const resumeEp = h && seasons.flatMap((s) => s.eps).find((e) => e.id === h.epId);
+  const sItem = { ...item, wide: back || '' };
+  const lastEp = h && seasons.flatMap((s) => s.eps).find((e) => e.id === h.epId);
+  // Episódio já assistido: o botão passa para o seguinte.
+  const nextEp = lastEp && isFinished(h) ? nextEpisodeOf(seasons, h.epId) : null;
+  const resumeEp = nextEp || lastEp;
 
   return (
     <div className="detail">
@@ -67,12 +54,12 @@ export default function SeriesDetail({ ctx, item, onClose }) {
             <p className="synopsis">{data ? info.plot || item.plot || 'Sem sinopse.' : err || 'Carregando…'}</p>
             <div className="row-gap wrap">
               {resumeEp && (
-                <button className="pill primary big" onClick={() => playEpisode(ctx, item, resumeEp, isFinished(h) ? 0 : h.pos)}>
-                  ▶ Continuar {h.epLabel}
+                <button className="pill primary big" onClick={() => playEpisode(ctx, sItem, resumeEp, nextEp || isFinished(h) ? 0 : h.pos)}>
+                  ▶ {nextEp ? 'Assistir' : 'Continuar'} T{resumeEp.season}E{resumeEp.episode}
                 </button>
               )}
               {!resumeEp && seasons[0] && seasons[0].eps[0] && (
-                <button className="pill primary big" onClick={() => playEpisode(ctx, item, seasons[0].eps[0])}>
+                <button className="pill primary big" onClick={() => playEpisode(ctx, sItem, seasons[0].eps[0])}>
                   ▶ Assistir T{seasons[0].eps[0].season}E{seasons[0].eps[0].episode}
                 </button>
               )}
@@ -99,33 +86,41 @@ export default function SeriesDetail({ ctx, item, onClose }) {
         )}
         <div className="eps">
           {cur &&
-            cur.eps.map((e) => {
-              const eh = ctx.pdata.history['ep:' + e.id];
-              const p = eh && eh.dur ? eh.pos / eh.dur : 0;
-              return (
-                <button key={e.id} className="ep" onClick={() => playEpisode(ctx, item, e, eh && !isFinished(eh) ? eh.pos : 0)}>
-                  <div className="ep-thumb">
-                    <Art src={e.img || item.img} name={`E${e.episode}`} />
-                    {p > 0 && (
-                      <div className="track thin abs">
-                        <div className="bar" style={{ width: `${p * 100}%` }} />
-                      </div>
-                    )}
-                  </div>
-                  <div className="ep-text">
-                    <div className="ep-title">
-                      {e.episode}. {e.title.replace(item.name, '').replace(/^[\s\-–:]+/, '') || `Episódio ${e.episode}`}
-                    </div>
-                    <div className="muted small">
-                      {e.dur} {eh && isFinished(eh) ? '· ✓ assistido' : ''}
-                    </div>
-                    {e.plot && <div className="ep-plot muted small">{e.plot}</div>}
-                  </div>
-                </button>
-              );
-            })}
+            cur.eps.map((e) => (
+              <EpRow key={e.id} ctx={ctx} item={item} e={e} onPlay={(eh) => playEpisode(ctx, sItem, e, eh && !isFinished(eh) ? eh.pos : 0)} />
+            ))}
         </div>
       </div>
     </div>
+  );
+}
+
+/** Episódio: toque toca; segurar marca ou desmarca como assistido (igual ao Android). */
+function EpRow({ ctx, item, e, onPlay }) {
+  const eh = ctx.pdata.history['ep:' + e.id];
+  const seen = isFinished(eh);
+  const p = eh && eh.dur && !seen ? eh.pos / eh.dur : 0;
+  const lp = useLongPress(() => ctx.markWatched(e.id, !seen, item.id));
+  return (
+    <button className="ep" onClick={lp.wrap(() => onPlay(eh))} {...lp.handlers}>
+      <div className="ep-thumb">
+        <Art src={e.img || item.img} name={`E${e.episode}`} wide />
+        {p > 0 && (
+          <div className="track thin abs">
+            <div className="bar" style={{ width: `${p * 100}%` }} />
+          </div>
+        )}
+        {seen && <span className="badge seen">✓</span>}
+      </div>
+      <div className="ep-text">
+        <div className="ep-title">
+          {e.episode}. {e.title.replace(item.name, '').replace(/^[\s\-–:]+/, '') || `Episódio ${e.episode}`}
+        </div>
+        <div className="muted small">
+          {e.dur} {seen ? '· ✓ assistido' : ''}
+        </div>
+        {e.plot && <div className="ep-plot muted small">{e.plot}</div>}
+      </div>
+    </button>
   );
 }

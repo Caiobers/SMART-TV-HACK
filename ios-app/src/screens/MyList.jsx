@@ -7,7 +7,7 @@ import { fmtLeft } from '../lib/store.js';
 export default function MyList({ ctx }) {
   const { cat, pdata } = ctx;
   const { cont, done } = historyLists(pdata);
-  const mine = pdata.myList.map((k) => cat.byKey.get(k)).filter(Boolean);
+  const mine = pdata.myList.map((k) => cat.byKey.get(k)).filter(Boolean).map(ctx.withArt);
   const ser = mine.filter((x) => x.type === 'series');
   const vod = mine.filter((x) => x.type === 'movie');
   const seen = new Set();
@@ -46,7 +46,7 @@ export default function MyList({ ctx }) {
           {cont.map((x) => (
             <Card
               key={x.key}
-              item={x}
+              item={ctx.wideOf(x)}
               shape="wide"
               progress={x.dur ? x.pos / x.dur : 0}
               badge={fmtLeft(x)}

@@ -15,7 +15,7 @@ export default function Home({ ctx }) {
   const [picker, setPicker] = useState(false);
   const recentMovies = useMemo(() => [...cat.movie].sort(byRecent).slice(0, 20), [cat]);
   const recentSeries = useMemo(() => [...cat.series].sort(byRecent).slice(0, 20), [cat]);
-  const mine = pdata.myList.map((k) => cat.byKey.get(k)).filter(Boolean);
+  const mine = pdata.myList.map((k) => cat.byKey.get(k)).filter(Boolean).map(ctx.withArt);
   const myMovies = mine.filter((x) => x.type === 'movie');
   const mySeries = mine.filter((x) => x.type === 'series');
 
@@ -30,7 +30,7 @@ export default function Home({ ctx }) {
     mySeries.slice(0, 3).forEach(push);
     for (const m of rel) if (out.length < 12) push(m);
     return out;
-  }, [cat, pdata.myList]);
+  }, [cat, pdata.myList, pdata.art]);
 
   const [i, setI] = useState(0);
   useEffect(() => {
@@ -92,7 +92,7 @@ export default function Home({ ctx }) {
           {cont.map((x) => (
             <Card
               key={x.key}
-              item={x}
+              item={ctx.wideOf(x)}
               shape="wide"
               progress={x.dur ? x.pos / x.dur : 0}
               badge={fmtLeft(x)}

@@ -6,10 +6,11 @@ Aqui é React + Vite + Capacitor 9, com a mesma cara "Apple TV + Liquid Glass" e
 ## O que já tem
 - Login Xtream (servidor, usuário, senha), salvo só no aparelho.
 - "Quem está assistindo?" com Caio e Luana (cada pessoa com Minha Lista, Continuar Assistindo, Já Assistidos, joinhas e canais favoritos).
-- Abas: Busca, Início, Minha Lista, Filmes, Séries, TV ao Vivo, Ajustes.
+- Abas: Início, Minha Lista, Filmes, Séries, TV ao Vivo; Ajustes na engrenagem (cada aba tem a própria busca).
 - Início com destaque (Top Shelf) e fileiras; TV ao Vivo com categorias, guia agora/depois e favoritos; páginas de filme e de série (temporadas/episódios).
 - Player nativo AVPlayer (Swift, `ios/App/App/CapacitorView.swift`) com Picture-in-Picture, AirPlay e retomada de onde parou.
 - Player web de reserva com hls.js e mpegts.js (Ajustes > Reprodução > Player > Web).
+- Igual ao Android: próximo episódio automático (10 s), "Já assistido" a partir de 85/91/95% ou só no fim (segurar no episódio marca/desmarca), "Tem alguém assistindo?" com o vídeo pausado, TV ao Vivo abrindo em Favoritos com Canal anterior, ocultar canais e categorias (segurar o dedo; Ajustes > Ocultos para mostrar de novo), aviso de vencimento da assinatura (até 7 dias, uma vez por dia) e Atualizar capas da Minha Lista.
 
 ## O que toca no iPhone, sem rodeios
 | Conteúdo | Player nativo | Player web |
