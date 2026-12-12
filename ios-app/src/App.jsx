@@ -255,19 +255,14 @@ export default function App() {
     });
   }, [personId]);
 
-  /** Lista de endereços para um filme/episódio: IP do servidor final, endereço final e o original. */
-  const resolveVod = async (u) => {
+  /**
+   * Filmes/episódios passam por um proxy local do app: o provedor redireciona para servidores cujo nome
+   * o player não resolve (erro -1003), mas a conexão do próprio app resolve. Vale para todos os títulos.
+   */
+  const viaProxy = async (u) => {
     try {
-      const c = await NativePlayer.check({ url: u, ua: 'vlc' });
-      if (!c || !c.ok || !c.final) return [u];
-      const out = [];
-      const x = new URL(c.final);
-      if (c.ip && x.hostname !== c.ip && !/^[\d.]+$/.test(x.hostname)) {
-        x.hostname = c.ip.includes(':') ? `[${c.ip}]` : c.ip;
-        out.push(x.toString());
-      }
-      out.push(c.final, u);
-      return [...new Set(out)];
+      const r = await VlcPlayer.proxy({ url: u, userAgent: 'VLC/3.0.20 LibVLC/3.0.20' });
+      return r && r.url ? [r.url, u] : [u];
     } catch {
       return [u];
     }
@@ -311,14 +306,9 @@ export default function App() {
       if (prefs.engine === 'native' && isNativeIOS()) {
         let vodUrls = null;
         if (!live) {
-          // O provedor redireciona filmes para outro servidor, às vezes com um nome que o player não
-          // consegue resolver (erro -1003). Segue o redirecionamento aqui e tenta pelo IP desse servidor.
-          vodUrls = await resolveVod(sources[0]);
-          let r = { ok: false, error: '' };
-          for (const u of vodUrls.slice(0, 2)) {
-            r = await vlc(u, false);
-            if (r.ok) return;
-          }
+          vodUrls = await viaProxy(sources[0]);
+          const r = await vlc(vodUrls[0], false);
+          if (r.ok) return;
           vlcError = r.error;
           if (unsupportedOnIOS(sources[0])) {
             const go = await dialog.confirm('O vídeo não abriu', {

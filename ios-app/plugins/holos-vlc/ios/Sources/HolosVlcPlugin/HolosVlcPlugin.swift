@@ -14,13 +14,30 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "play", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "available", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "available", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "proxy", returnType: CAPPluginReturnPromise)
     ]
 
     private weak var screen: VlcPlayerViewController?
 
     @objc func available(_ call: CAPPluginCall) {
         call.resolve(["ok": true])
+    }
+
+    /// Endereço local (127.0.0.1) que busca o vídeo pela conexão do app. Resolve { url }.
+    @objc func proxy(_ call: CAPPluginCall) {
+        guard let raw = call.getString("url"), let url = URL(string: raw) else {
+            call.reject("URL inválida")
+            return
+        }
+        let ua = call.getString("userAgent") ?? "VLC/3.0.20 LibVLC/3.0.20"
+        HolosProxy.shared.local(for: url, userAgent: ua) { local in
+            if let local = local {
+                call.resolve(["url": local.absoluteString])
+            } else {
+                call.reject("Proxy local indisponível")
+            }
+        }
     }
 
     @objc func play(_ call: CAPPluginCall) {
