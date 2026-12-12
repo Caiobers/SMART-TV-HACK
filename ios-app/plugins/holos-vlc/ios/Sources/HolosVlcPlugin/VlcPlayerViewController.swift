@@ -15,6 +15,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         let live: Bool
         let idleMin: Int
         let userAgent: String
+        let airplayHandoff: Bool
     }
 
     var onProgress: (([String: Any]) -> Void)?
@@ -44,6 +45,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
     private var scrubbing = false
     private var everPlayed = false
     private var ended = false
+    private var airplay = false
     private var finished = false
     private var lastTimeMs: Int32 = -1
     private var stalledTicks = 0
@@ -118,6 +120,11 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
         player.drawable = videoView
 
         let nc = NotificationCenter.default
+        // AirPlay: o VLC não manda vídeo para a Apple TV (o vídeo travava e só o áudio seguia). Ao escolher
+        // um aparelho AirPlay, fecha e o JS reabre no player da Apple, que transmite o vídeo.
+        observers.append(nc.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.checkAirPlay()
+        })
         observers.append(nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self = self, !self.finished else { return }
             if self.player.isPlaying { self.player.pause() }
@@ -128,6 +135,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         guard !finished, tick == nil else { return }
+        if checkAirPlay() { return }
         player.play()
         tick = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.update() }
         showControls()
@@ -143,6 +151,16 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
 
     deinit {
         observers.forEach { NotificationCenter.default.removeObserver($0) }
+    }
+
+    @discardableResult
+    private func checkAirPlay() -> Bool {
+        guard opts.airplayHandoff, !opts.live, !finished else { return false }
+        let onAir = AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .airPlay }
+        guard onAir else { return false }
+        airplay = true
+        close(error: nil)
+        return true
     }
 
     // MARK: Controles
@@ -526,7 +544,8 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
     private func state() -> [String: Any] {
         let pos = Double(player.time.intValue) / 1000
         let dur = Double(media?.length.intValue ?? 0) / 1000
-        return ["position": max(0, pos), "duration": max(0, dur), "ended": ended, "engine": "vlc"]
+        let start = everPlayed ? max(0, pos) : opts.startAt
+        return ["position": start, "duration": max(0, dur), "ended": ended, "engine": "vlc", "airplay": airplay]
     }
 
     private func update() {

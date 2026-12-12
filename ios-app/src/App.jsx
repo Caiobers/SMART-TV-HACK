@@ -290,7 +290,24 @@ export default function App() {
         let sub;
         try {
           sub = await VlcPlayer.addListener('progress', (d) => !isLive && saveProgress(meta, d));
-          const res = await VlcPlayer.play({ url, title, startAt, live: isLive, idleMin: prefs.idleMin });
+          const res = await VlcPlayer.play({ url, title, startAt, live: isLive, idleMin: prefs.idleMin, airplayHandoff: !isLive && !unsupportedOnIOS(sources[0]) });
+          if (res && res.airplay) {
+            // AirPlay escolhido: o VLC não transmite vídeo. Reabre no player da Apple, no mesmo ponto, com o
+            // endereço do iPad na rede (a Apple TV busca o vídeo pelo proxy do app).
+            if (sub) sub.remove();
+            sub = null;
+            say('Transmitindo por AirPlay…');
+            let airUrl = url;
+            try {
+              const r = await VlcPlayer.proxy({ url: sources[0], userAgent: 'VLC/3.0.20 LibVLC/3.0.20', lan: true });
+              if (r && r.url) airUrl = r.url;
+            } catch {}
+            sub = await NativePlayer.addListener('progress', (d) => saveProgress(meta, d));
+            const r2 = await NativePlayer.play({ url: airUrl, title, startAt: res.position || startAt, live: false, idleMin: prefs.idleMin, ua: 'vlc' });
+            saveProgress(meta, r2);
+            afterPlay(meta, r2);
+            return { ok: true };
+          }
           if (!isLive) {
             saveProgress(meta, res);
             afterPlay(meta, res);

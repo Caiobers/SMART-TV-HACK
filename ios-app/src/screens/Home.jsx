@@ -11,6 +11,26 @@ import Organize from './Organize.jsx';
  * Continuar Assistindo, Minhas Séries, Meus Filmes, adicionados recentemente, categorias fixadas (★),
  * Adicionar categoria, Canais Favoritos e Canais Assistidos Recentemente.
  */
+// Arte do destaque: a mesma de alta resolução da página do título (get_vod_info / get_series_info).
+const heroArt = new Map();
+async function loadHeroArt(api, it) {
+  const key = it.type + ':' + it.id;
+  if (heroArt.has(key)) return heroArt.get(key);
+  heroArt.set(key, null);
+  try {
+    const o = it.type === 'series' ? await api.seriesInfo(it.id) : await api.vodInfo(it.id);
+    const info = (o && o.info) || {};
+    const back =
+      (Array.isArray(info.backdrop_path) && info.backdrop_path[0]) ||
+      (it.type === 'series' ? it.backdrop || info.cover : info.cover_big || info.movie_image) ||
+      null;
+    heroArt.set(key, back);
+    return back;
+  } catch {
+    return null;
+  }
+}
+
 export default function Home({ ctx }) {
   const { cat, pdata } = ctx;
   const [picker, setPicker] = useState(false);
@@ -53,7 +73,25 @@ export default function Home({ ctx }) {
     })
     .filter((p) => p.items.length);
   const h = hero[Math.min(i, hero.length - 1)];
+  const [, bump] = useState(0);
+  useEffect(() => {
+    if (!hero.length) return;
+    // Carrega a arte do atual e do próximo, para a troca já vir nítida.
+    [h, hero[(i + 1) % hero.length]].filter(Boolean).forEach((it) => {
+      if (!heroArt.has(it.type + ':' + it.id)) loadHeroArt(ctx.api, it).then((b) => b && bump((n) => n + 1));
+    });
+  }, [h && h.type + h.id, hero.length]);
+  const hSrc = h && (heroArt.get(h.type + ':' + h.id) || h.backdrop || h.img);
   const eyebrow = h && (ctx.inList(h) ? 'De Minha Lista' : h.type === 'series' ? 'Série em destaque' : 'Adicionado recentemente');
+
+  // Segurar um item do Continuar Assistindo: série tem "Ir para Episódios"; os dois têm "Remover da lista".
+  const contMenu = (x) => {
+    const target = x.type === 'series' ? cat.byKey.get('series:' + x.id) || x : null;
+    const opts = [];
+    if (target) opts.push({ label: 'Ir para Episódios', icon: 'info', onClick: () => ctx.open(ctx.withArt(target)) });
+    opts.push({ label: 'Remover da lista', icon: 'trash', danger: true, onClick: () => ctx.forget(x.key) });
+    ctx.ask(x.name, opts);
+  };
 
   const favMenu = (c) =>
     dialog.confirm(`Remover ${c.name} dos favoritos?`, { ok: 'Remover', danger: true }).then((ok) => ok && ctx.toggleFav(c));
@@ -87,7 +125,7 @@ export default function Home({ ctx }) {
               badge={fmtLeft(x)}
               sub={x.epLabel}
               onClick={() => resume(ctx, x)}
-              onLongPress={async () => (await dialog.confirm(`Remover ${x.name} do Continuar Assistindo?`, { ok: 'Remover', danger: true })) && ctx.forget(x.key)}
+              onLongPress={() => contMenu(x)}
             />
           ))}
         </Shelf>
@@ -203,7 +241,7 @@ export default function Home({ ctx }) {
     <div className="page home">
       {h && (
         <section className="hero">
-          <Art src={h.backdrop || h.img} name={h.name} className="hero-bg" showName={false} />
+          <Art src={hSrc} name={h.name} className="hero-bg" showName={false} wide hq />
           <div className="hero-shade" />
           <div className="hero-info">
             <div className="eyebrow">{eyebrow}</div>

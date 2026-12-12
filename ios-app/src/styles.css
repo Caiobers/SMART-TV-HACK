@@ -747,3 +747,24 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
   color: rgba(255, 255, 255, 0.82); background: rgba(10, 10, 12, 0.32); border: 0;
   -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
 }
+
+/* ---------- Borda de rolagem (estilo iOS 26) ----------
+   O conteúdo some suavemente sob a barra de navegação (desfoque + esmaecimento), e a busca e as
+   categorias do catálogo grudam logo abaixo da barra, em vez de ficarem por trás dela. */
+.nav-scrim {
+  height: calc(var(--sat) + 100px);
+  background: linear-gradient(rgba(10, 10, 12, 0.92) 45%, rgba(10, 10, 12, 0));
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent);
+}
+.sticky-search {
+  top: 0; padding-top: 6px; margin-top: -6px;
+  background: rgba(10, 10, 12, 0.72);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4); backdrop-filter: blur(22px) saturate(1.4);
+  -webkit-mask-image: linear-gradient(#000 82%, transparent); mask-image: linear-gradient(#000 82%, transparent);
+}
+/* Cobre a faixa entre a barra de navegação e a busca: os pôsteres não passam mais por trás da barra. */
+.sticky-search::before {
+  content: ''; position: absolute; left: -24px; right: -24px; bottom: 100%;
+  height: calc(var(--sat) + 90px); background: rgba(10, 10, 12, 0.72); pointer-events: none;
+}

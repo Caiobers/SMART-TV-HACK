@@ -18,17 +18,39 @@ final class HolosProxy {
     private var waiting: [(UInt16?) -> Void] = []
     private var targets: [String: (URL, String)] = [:]
 
-    /// Registra a URL e devolve o endereço local que o player deve abrir.
-    func local(for url: URL, userAgent: String, done: @escaping (URL?) -> Void) {
+    /// Registra a URL e devolve o endereço que o player deve abrir. lan: endereço do iPad na rede
+    /// Wi-Fi (para o AirPlay, em que a Apple TV busca o vídeo no iPad); senão 127.0.0.1.
+    func local(for url: URL, userAgent: String, lan: Bool = false, done: @escaping (URL?) -> Void) {
         start { port in
             guard let port = port else { return done(nil) }
             let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
             self.queue.async {
                 self.targets[token] = (url, userAgent)
                 let ext = url.pathExtension.isEmpty ? "mp4" : url.pathExtension
-                done(URL(string: "http://127.0.0.1:\(port)/v/\(token).\(ext)"))
+                let host = (lan ? HolosProxy.lanIP() : nil) ?? "127.0.0.1"
+                done(URL(string: "http://\(host):\(port)/v/\(token).\(ext)"))
             }
         }
+    }
+
+    /// IPv4 do iPad no Wi-Fi (en0).
+    static func lanIP() -> String? {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0, let first = list else { return nil }
+        defer { freeifaddrs(list) }
+        var fallback: String?
+        for ptr in sequence(first: first, next: { $0.pointee.ifa_next }) {
+            let ifa = ptr.pointee
+            guard let sa = ifa.ifa_addr, sa.pointee.sa_family == UInt8(AF_INET) else { continue }
+            let name = String(cString: ifa.ifa_name)
+            guard name.hasPrefix("en") else { continue }
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            if getnameinfo(sa, socklen_t(sa.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) != 0 { continue }
+            let ip = String(cString: host)
+            if name == "en0" { return ip }
+            if fallback == nil { fallback = ip }
+        }
+        return fallback
     }
 
     func target(for token: String) -> (URL, String)? {
@@ -43,7 +65,6 @@ final class HolosProxy {
             do {
                 let params = NWParameters.tcp
                 params.allowLocalEndpointReuse = true
-                params.requiredLocalEndpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: .any)
                 let l = try NWListener(using: params)
                 l.newConnectionHandler = { conn in
                     ProxyConnection(client: conn, proxy: self).begin()

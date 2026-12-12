@@ -31,7 +31,7 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         let ua = call.getString("userAgent") ?? "VLC/3.0.20 LibVLC/3.0.20"
-        HolosProxy.shared.local(for: url, userAgent: ua) { local in
+        HolosProxy.shared.local(for: url, userAgent: ua, lan: call.getBool("lan") ?? false) { local in
             if let local = local {
                 call.resolve(["url": local.absoluteString])
             } else {
@@ -51,7 +51,8 @@ public class HolosVlcPlugin: CAPPlugin, CAPBridgedPlugin {
             startAt: call.getDouble("startAt") ?? 0,
             live: call.getBool("live") ?? false,
             idleMin: call.getInt("idleMin") ?? 0,
-            userAgent: call.getString("userAgent") ?? "VLC/3.0.20 LibVLC/3.0.20"
+            userAgent: call.getString("userAgent") ?? "VLC/3.0.20 LibVLC/3.0.20",
+            airplayHandoff: call.getBool("airplayHandoff") ?? false
         )
         DispatchQueue.main.async {
             self.screen?.close(error: nil)
