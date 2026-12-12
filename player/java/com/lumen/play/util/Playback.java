@@ -29,7 +29,8 @@ public final class Playback {
                 .setBufferDurationsMs(small ? 4000 : 12000, small ? 10000 : 30000, small ? 1000 : 1500, small ? 2000 : 3000)
                 .build();
         DefaultRenderersFactory rf = new DefaultRenderersFactory(c).setEnableDecoderFallback(true);
-        return new ExoPlayer.Builder(c, rf).setLoadControl(load).build();
+        // release() espera até 1,5 s o player soltar decodificadores e conexão (IPTV lento travava no padrão de 0,5 s).
+        return new ExoPlayer.Builder(c, rf).setLoadControl(load).setReleaseTimeoutMs(1500).build();
     }
 
     public static DefaultHttpDataSource.Factory http(Context c) {

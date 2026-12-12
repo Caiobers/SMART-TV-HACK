@@ -237,7 +237,20 @@ public final class Cards {
         FrameLayout layer = new FrameLayout(c);
         layer.setBackground(placeholder);
         if (url != null && !url.isEmpty()) {
-            ImageView iv = new ImageView(c);
+            final boolean wideBox = wDp > hDp;
+            ImageView iv = new ImageView(c) {
+                @Override
+                public void setImageDrawable(android.graphics.drawable.Drawable d) {
+                    // Imagem em pé num card largo (fundo que na verdade é a capa, de qualquer servidor):
+                    // mostra inteira sobre a arte do card, em vez de cortar uma faixa do meio.
+                    if (crop && wideBox && d != null && d.getIntrinsicHeight() > d.getIntrinsicWidth()) {
+                        setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    } else {
+                        setScaleType(crop ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
+                    }
+                    super.setImageDrawable(d);
+                }
+            };
             iv.setScaleType(crop ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
             layer.addView(iv, new FrameLayout.LayoutParams(-1, -1));
             Images.load(iv, url, Theme.dp(wDp), Theme.dp(hDp), hq);

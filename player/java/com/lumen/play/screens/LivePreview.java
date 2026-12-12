@@ -123,6 +123,9 @@ final class LivePreview {
         url = null;
         if (player != null) {
             player.removeListener(listener);
+            // Para, solta a superfície e só então libera: os decodificadores (MediaCodec) saem junto.
+            player.stop();
+            player.clearVideoTextureView(video);
             player.release();
             player = null;
         }
