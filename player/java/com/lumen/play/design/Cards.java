@@ -239,16 +239,34 @@ public final class Cards {
         if (url != null && !url.isEmpty()) {
             final boolean wideBox = wDp > hDp;
             ImageView iv = new ImageView(c) {
+                private boolean topCrop;
+
                 @Override
                 public void setImageDrawable(android.graphics.drawable.Drawable d) {
-                    // Imagem em pé num card largo (fundo que na verdade é a capa, de qualquer servidor):
-                    // mostra inteira sobre a arte do card, em vez de cortar uma faixa do meio.
-                    if (crop && wideBox && d != null && d.getIntrinsicHeight() > d.getIntrinsicWidth()) {
-                        setScaleType(ImageView.ScaleType.FIT_CENTER);
-                    } else {
-                        setScaleType(crop ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
-                    }
+                    // Capa em pé num card largo: preenche a moldura inteira, recortada perto do topo
+                    // (onde ficam o nome e os rostos), em vez de cortar uma faixa do meio.
+                    topCrop = wideBox && d != null && d.getIntrinsicHeight() > d.getIntrinsicWidth();
+                    setScaleType(topCrop ? ImageView.ScaleType.MATRIX
+                            : crop ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
                     super.setImageDrawable(d);
+                    fit();
+                }
+
+                @Override
+                protected void onSizeChanged(int w, int h, int ow, int oh) {
+                    super.onSizeChanged(w, h, ow, oh);
+                    fit();
+                }
+
+                private void fit() {
+                    android.graphics.drawable.Drawable d = getDrawable();
+                    if (!topCrop || d == null || getWidth() == 0) return;
+                    float sc = (float) getWidth() / d.getIntrinsicWidth();
+                    float extra = d.getIntrinsicHeight() * sc - getHeight();
+                    android.graphics.Matrix mx = new android.graphics.Matrix();
+                    mx.setScale(sc, sc);
+                    mx.postTranslate(0, -Math.max(0f, extra) * 0.12f);
+                    setImageMatrix(mx);
                 }
             };
             iv.setScaleType(crop ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
