@@ -477,11 +477,11 @@ export function NavBar({ tab, onTab }) {
           </button>
         ))}
       </nav>
-      <div className="nav-actions glass">
-        <button className={'gear' + (tab === 'Busca' ? ' on' : '')} onClick={() => onTab('Busca')} aria-label="Buscar em tudo">
+      <div className="nav-actions">
+        <button className={'gear glass' + (tab === 'Busca' ? ' on' : '')} onClick={() => onTab('Busca')} aria-label="Buscar em tudo">
           <Icon name="search" size={21} />
         </button>
-        <button className={'gear' + (tab === 'Ajustes' ? ' on' : '')} onClick={() => onTab('Ajustes')} aria-label="Ajustes">
+        <button className={'gear glass' + (tab === 'Ajustes' ? ' on' : '')} onClick={() => onTab('Ajustes')} aria-label="Ajustes">
           <GearIcon />
         </button>
       </div>
