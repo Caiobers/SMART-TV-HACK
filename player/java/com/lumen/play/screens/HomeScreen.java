@@ -272,26 +272,35 @@ public final class HomeScreen implements Screen {
                 myList.clear();
                 myList.addAll(mine);
                 real = !(cw.isEmpty() && fchans.isEmpty() && others.isEmpty() && recent.isEmpty() && ser.isEmpty());
+                // Ordem e fileiras escondidas: Ajustes › Início (por pessoa).
                 order.clear();
-                java.util.Collections.addAll(order, "cw", "myser", "myvod", "vod", "ser");
-                order.addAll(catItems.keySet());
-                java.util.Collections.addAll(order, "addcat", "other", "ch");
+                java.util.Set<String> hid = com.lumen.play.data.HomeLayout.hidden(c);
+                for (String k : com.lumen.play.data.HomeLayout.order(c)) {
+                    if (k.equals("cats")) {
+                        order.addAll(catItems.keySet());
+                        order.add("addcat");
+                    } else {
+                        order.add(k);
+                    }
+                }
+                final java.util.List<Media> none = new ArrayList<>();
                 for (String k : new ArrayList<>(shelves.keySet())) {
                     if (k.startsWith("cat:") && !catItems.containsKey(k)) setShelf(k, "", new ArrayList<>(), 0, null);
                 }
-                setShelf("cw", "Continuar Assistindo", cw, 0, null);
-                setShelf("myser", "Minhas Séries", mySer.isEmpty() ? EMPTY_SER : mySer, mySer.isEmpty() ? 6 : 4, null);
-                setShelf("myvod", "Meus Filmes", myVod.isEmpty() ? EMPTY_VOD : myVod, myVod.isEmpty() ? 7 : 3, null);
-                setShelf("vod", "Filmes Adicionados Recentemente", recent, 3, null);
-                setShelf("ser", "Séries Adicionadas Recentemente", ser, 4, null);
+                boolean hc = hid.contains("cats");
+                setShelf("cw", "Continuar Assistindo", hid.contains("cw") ? none : cw, 0, null);
+                setShelf("myser", "Minhas Séries", hid.contains("myser") ? none : mySer.isEmpty() ? EMPTY_SER : mySer, mySer.isEmpty() ? 6 : 4, null);
+                setShelf("myvod", "Meus Filmes", hid.contains("myvod") ? none : myVod.isEmpty() ? EMPTY_VOD : myVod, myVod.isEmpty() ? 7 : 3, null);
+                setShelf("vod", "Filmes Adicionados Recentemente", hid.contains("vod") ? none : recent, 3, null);
+                setShelf("ser", "Séries Adicionadas Recentemente", hid.contains("ser") ? none : ser, 4, null);
                 for (String[] k : cats) {
                     String key = "cat:" + k[0] + ":" + k[1];
                     int kind = Db.LIVE.equals(k[0]) ? 2 : Db.SERIES.equals(k[0]) ? 4 : 3;
-                    setShelf(key, "★ " + k[2], catItems.get(key), kind, k[1]);
+                    setShelf(key, "★ " + k[2], hc ? none : catItems.get(key), kind, k[1]);
                 }
-                setShelf("addcat", cats.isEmpty() ? "Suas categorias" : "Mais categorias", ADD_CAT, 5, null);
-                setShelf("ch", "Canais Assistidos Recentemente", fchans, 2, Db.CAT_RECENT);
-                setShelf("other", "Canais Favoritos", others, 2, Db.CAT_FAV);
+                setShelf("addcat", cats.isEmpty() ? "Suas categorias" : "Mais categorias", hc ? none : ADD_CAT, 5, null);
+                setShelf("ch", "Canais Assistidos Recentemente", hid.contains("ch") ? none : fchans, 2, Db.CAT_RECENT);
+                setShelf("other", "Canais Favoritos", hid.contains("other") ? none : others, 2, Db.CAT_FAV);
                 if (!sameKeys(featured, feat) && !feat.isEmpty()) {
                     featured = feat;
                     buildDots();
