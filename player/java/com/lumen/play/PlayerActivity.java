@@ -1318,6 +1318,7 @@ public final class PlayerActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        com.lumen.play.util.EpDur.paused = true; // nada de medir episódios enquanto o vídeo usa a conexão
         infoBar.post(tick);
         if (liveMode) {
             if (!channels.isEmpty()) playIndex(index);
@@ -1341,6 +1342,7 @@ public final class PlayerActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
+        com.lumen.play.util.EpDur.paused = false;
         infoBar.removeCallbacks(tick);
         if (idleBox != null) {
             // Saiu da tela: nada de contagem rodando escondida (próximo episódio ou "tem alguém assistindo?").
