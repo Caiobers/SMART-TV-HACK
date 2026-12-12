@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Avatar, Pill, pickPhoto } from '../components/ui.jsx';
+import { Avatar, Icon, Pill, dialog, pickPhoto } from '../components/ui.jsx';
 import { capabilities, isNativeIOS } from '../lib/player.js';
 import { COLORS, fmtAgo, isFinished, newPerson } from '../lib/store.js';
 import { playLive, resume } from '../lib/actions.js';
@@ -27,8 +27,8 @@ function Panel({ eyebrow, title, children }) {
 }
 
 /** Pede um PIN de 4 dígitos (o PinScreen do Android). */
-function askPin(msg) {
-  const p = prompt(msg);
+async function askPin(msg) {
+  const p = await dialog.prompt(msg, { numeric: true, secure: true, maxLength: 4, placeholder: '••••' });
   if (p == null) return null;
   return p.replace(/\D/g, '').slice(0, 4);
 }
@@ -39,8 +39,8 @@ function People({ ctx }) {
     ctx.ask(p.name, [
       {
         label: 'Renomear',
-        onClick: () => {
-          const n = prompt('Novo nome', p.name);
+        onClick: async () => {
+          const n = await dialog.prompt('Novo nome', { value: p.name, maxLength: 24 });
           if (n && n.trim()) setPeople(people.map((x) => (x.id === p.id ? { ...x, name: n.trim() } : x)));
         },
       },
@@ -66,9 +66,9 @@ function People({ ctx }) {
             {
               label: 'Excluir',
               danger: true,
-              onClick: () => {
-                if (!confirm(`Excluir ${p.name}?`)) return;
-                if (!confirm(`Tem certeza? A Minha Lista e o histórico de ${p.name} serão apagados.`)) return;
+              onClick: async () => {
+                if (!(await dialog.confirm(`Excluir ${p.name}?`, { ok: 'Excluir', danger: true }))) return;
+                if (!(await dialog.confirm('Tem certeza?', { sub: `A Minha Lista e o histórico de ${p.name} serão apagados.`, ok: 'Excluir de vez', danger: true }))) return;
                 localStorage.removeItem('holos.p.' + p.id);
                 setPeople(people.filter((x) => x.id !== p.id));
                 if (p.id === ctx.person.id) ctx.switchPerson();
@@ -82,8 +82,8 @@ function People({ ctx }) {
       <p className="muted small">Toque numa pessoa para escolher a foto, renomear, mudar a cor ou excluir.</p>
       <div className="row-gap wrap">
         <Pill
-          onClick={() => {
-            const n = prompt('Nome da nova pessoa');
+          onClick={async () => {
+            const n = await dialog.prompt('Nome da nova pessoa', { maxLength: 24, ok: 'Criar' });
             if (!n || !n.trim()) return;
             setPeople([...people, newPerson(people, n)]);
             ctx.say(`${n.trim()} criada. Troque em Quem está assistindo?`);
@@ -128,7 +128,7 @@ function Account({ ctx }) {
       </Row>
       <ArtRefresh ctx={ctx} />
       <Row label="Trocar de lista" hint="Sai desta conta e pede servidor, usuário e senha de novo.">
-        <Pill onClick={() => confirm('Sair desta lista?') && ctx.logout()}>Trocar lista</Pill>
+        <Pill onClick={async () => (await dialog.confirm('Sair desta lista?', { sub: 'O app vai pedir servidor, usuário e senha de novo.', ok: 'Sair', danger: true })) && ctx.logout()}>Trocar lista</Pill>
       </Row>
     </Panel>
   );
@@ -212,13 +212,13 @@ const KIND_LABEL = { movie: 'Filmes', series: 'Séries', live: 'TV ao Vivo' };
 function Hidden({ ctx }) {
   const list = ctx.pdata.hidden;
   return (
-    <Panel eyebrow="Ocultos" title="Canais e categorias ocultos">
-      <p className="muted small">Segure o dedo num canal ou categoria e escolha Ocultar. Toque aqui para mostrar de novo.</p>
+    <Panel eyebrow="Ocultos" title="Itens ocultos">
+      <p className="muted small">Segure o dedo num título, canal ou categoria e escolha Ocultar. Toque aqui para mostrar de novo.</p>
       {!list.length && <div className="muted">Nada oculto.</div>}
       <div className="hist-list">
         {list.map((h) => (
           <button key={`${h.kind}:${h.type}:${h.id}`} className="hist-row" onClick={() => (ctx.unhide(h), ctx.say(`${h.name} voltou`))}>
-            <span className="type-tag">{h.type === 'cat' ? 'Categoria' : 'Canal'}</span>
+            <span className="type-tag">{h.type === 'cat' ? 'Categoria' : h.kind === 'live' ? 'Canal' : h.kind === 'movie' ? 'Filme' : 'Série'}</span>
             <span className="hist-text">
               <span className="hist-name">{h.name}</span>
               <span className="muted small">{KIND_LABEL[h.kind]}</span>
@@ -271,18 +271,18 @@ function Playback({ ctx }) {
 function Parental({ ctx }) {
   const { prefs, setPrefs } = ctx;
   const on = !!prefs.pin;
-  const newPin = () => {
-    const a = askPin('Crie um PIN de 4 dígitos. Ele será pedido para ver conteúdo adulto.');
+  const newPin = async () => {
+    const a = await askPin('Crie um PIN de 4 dígitos. Ele será pedido para ver conteúdo adulto.');
     if (!a) return;
     if (a.length !== 4) return ctx.say('O PIN precisa ter 4 dígitos.');
-    const b = askPin('Repita o PIN');
+    const b = await askPin('Repita o PIN');
     if (b !== a) return ctx.say('Os PINs não batem.');
     setPrefs({ ...prefs, pin: a });
     ctx.setUnlocked(false);
     ctx.say('Controle parental ligado.');
   };
-  const check = (msg) => {
-    const p = askPin(msg);
+  const check = async (msg) => {
+    const p = await askPin(msg);
     if (p == null) return false;
     if (p !== prefs.pin) {
       ctx.say('PIN incorreto.');
@@ -304,17 +304,17 @@ function Parental({ ctx }) {
         {on && (
           <>
             <Pill
-              onClick={() => {
+              onClick={async () => {
                 if (!ctx.locked) return ctx.setUnlocked(false), ctx.say('Conteúdo adulto escondido.');
-                if (check('Digite o PIN')) ctx.setUnlocked(true), ctx.say('Desbloqueado até fechar o app.');
+                if (await check('Digite o PIN')) ctx.setUnlocked(true), ctx.say('Desbloqueado até fechar o app.');
               }}
             >
               {ctx.locked ? 'Desbloquear (até fechar o app)' : 'Bloquear agora'}
             </Pill>
-            <Pill onClick={() => check('PIN atual') && newPin()}>Trocar PIN</Pill>
+            <Pill onClick={async () => (await check('PIN atual')) && newPin()}>Trocar PIN</Pill>
             <Pill
-              onClick={() => {
-                if (!check('Digite o PIN para desativar')) return;
+              onClick={async () => {
+                if (!(await check('Digite o PIN para desativar'))) return;
                 setPrefs({ ...prefs, pin: '' });
                 ctx.say('Controle parental desativado.');
               }}
@@ -345,8 +345,8 @@ function History({ ctx }) {
     } else if (!isFinished(h)) resume(ctx, h);
     else ctx.open(cat.byKey.get(h.key) || h);
   };
-  const clear = (type, label) => {
-    if (!confirm(`Apagar ${label} do histórico de ${ctx.person.name}?`)) return;
+  const clear = async (type, label) => {
+    if (!(await dialog.confirm(`Apagar ${label} do histórico de ${ctx.person.name}?`, { ok: 'Apagar', danger: true }))) return;
     ctx.update((d) => {
       for (const k of Object.keys(d.history)) {
         const t = k.startsWith('ep:') ? 'series' : k.split(':')[0];
@@ -374,7 +374,7 @@ function History({ ctx }) {
         </div>
         <div className="hist">
           {list.map((h) => (
-            <HistRow key={h.key} h={h} onOpen={() => open(h)} onRemove={() => confirm(`Tirar ${h.name} do histórico?`) && ctx.forget(h.key)} />
+            <HistRow key={h.key} h={h} onOpen={() => open(h)} onRemove={async () => (await dialog.confirm(`Tirar ${h.name} do histórico?`, { ok: 'Tirar', danger: true })) && ctx.forget(h.key)} />
           ))}
           {!list.length && <div className="muted center">Nada por aqui ainda.</div>}
         </div>
@@ -438,7 +438,7 @@ export default function Settings({ ctx }) {
     return (
       <div className="page settings">
         <button className="pill back" onClick={() => setOpen('')}>
-          ‹ Ajustes
+          <Icon name="chevronLeft" size={18} /> Ajustes
         </button>
         {open === 'people' && <People ctx={ctx} />}
         {open === 'account' && <Account ctx={ctx} />}

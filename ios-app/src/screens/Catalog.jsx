@@ -1,5 +1,5 @@
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { Card, Grid, Hold, LupaField, SearchField, matchWords } from '../components/ui.jsx';
+import { Card, Grid, Hold, Icon, LupaField, SearchField, matchWords } from '../components/ui.jsx';
 import { byRecent } from '../lib/actions.js';
 
 const ALL = '__all';
@@ -53,9 +53,10 @@ export default function Catalog({ ctx, kind, target }) {
   };
   const pinMenu = (c) =>
     ctx.ask(c.name, [
-      { label: ctx.isPinned({ kind, id: c.id }) ? '☆ Desfavoritar categoria' : '★ Favoritar categoria (aparece no Início)', onClick: () => ctx.togglePin({ kind, id: c.id, name: c.name }) },
+      { label: ctx.isPinned({ kind, id: c.id }) ? 'Desfavoritar categoria' : 'Favoritar categoria (aparece no Início)', icon: 'star', onClick: () => ctx.togglePin({ kind, id: c.id, name: c.name }) },
       {
         label: 'Ocultar categoria',
+        icon: 'eyeSlash',
         danger: true,
         onClick: () => {
           ctx.hide({ kind, type: 'cat', id: c.id, name: c.name });
@@ -81,8 +82,8 @@ export default function Catalog({ ctx, kind, target }) {
           )}
           {cats.map((c) => (
             <Hold key={c.id} className={'cat' + (sel === c.id ? ' on' : '')} onClick={() => pick(c.id)} onLong={() => pinMenu(c)}>
-              <span>
-                {ctx.isPinned({ kind, id: c.id }) && <span className="cat-star">★ </span>}
+              <span className="cat-name">
+                {ctx.isPinned({ kind, id: c.id }) && <Icon name="starFill" size={14} className="cat-star" />}
                 {c.name}
               </span>
             </Hold>
@@ -94,7 +95,7 @@ export default function Catalog({ ctx, kind, target }) {
           <SearchField value={tq} onChange={setTq} placeholder={`Buscar em ${selName}`} />
           {sel !== ALL && sel !== MINE && (
             <button className="pill pin-btn" onClick={() => ctx.togglePin({ kind, id: sel, name: selName })} aria-label="Favoritar categoria">
-              {ctx.isPinned({ kind, id: sel }) ? '★' : '☆'}
+              <Icon name={ctx.isPinned({ kind, id: sel }) ? 'starFill' : 'star'} size={20} className={ctx.isPinned({ kind, id: sel }) ? 'star-ico' : ''} />
             </button>
           )}
         </div>

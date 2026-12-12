@@ -1,5 +1,5 @@
 import React from 'react';
-import { Card, Shelf } from '../components/ui.jsx';
+import { Card, Shelf, dialog } from '../components/ui.jsx';
 import { historyLists, resume } from '../lib/actions.js';
 import { fmtLeft } from '../lib/store.js';
 
@@ -21,7 +21,7 @@ export default function MyList({ ctx }) {
     if (it && !seen.has(k)) seen.add(k) && watched.push(it);
   }
   const rateBadge = (it) => ({ 1: '👍', '-1': '👎' })[pdata.ratings[`${it.type}:${it.id}`]] || null;
-  const removeList = (it) => confirm(`Deseja remover ${it.name} da sua lista?`) && ctx.toggleList(it);
+  const removeList = async (it) => (await dialog.confirm(`Remover ${it.name} da Minha Lista?`, { ok: 'Remover', danger: true })) && ctx.toggleList(it);
 
   if (!cont.length && !mine.length && !watched.length)
     return (
@@ -52,7 +52,7 @@ export default function MyList({ ctx }) {
               badge={fmtLeft(x)}
               sub={x.epLabel}
               onClick={() => resume(ctx, x)}
-              onLongPress={() => confirm(`Deseja remover ${x.name} do Continuar Assistindo?`) && ctx.forget(x.key)}
+              onLongPress={async () => (await dialog.confirm(`Remover ${x.name} do Continuar Assistindo?`, { ok: 'Remover', danger: true })) && ctx.forget(x.key)}
             />
           ))}
         </Shelf>

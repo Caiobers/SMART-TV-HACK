@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Art, Card, ChannelCard, EmptyCard, SeeAll, Shelf } from '../components/ui.jsx';
+import { Art, Card, ChannelCard, EmptyCard, Icon, RoundButton, SeeAll, Shelf, dialog } from '../components/ui.jsx';
 import { byRecent, historyLists, playLive, recentChannels, resume } from '../lib/actions.js';
 import { fmtLeft } from '../lib/store.js';
 import { isReleaseCat } from '../lib/xtream.js';
@@ -18,7 +18,7 @@ export default function Home({ ctx }) {
   const mine = pdata.myList.map((k) => cat.byKey.get(k)).filter(Boolean).map(ctx.withArt);
   const myMovies = mine.filter((x) => x.type === 'movie');
   const mySeries = mine.filter((x) => x.type === 'series');
-  const removeList = (it) => confirm(`Deseja remover ${it.name} da sua lista?`) && ctx.toggleList(it);
+  const removeList = async (it) => (await dialog.confirm(`Remover ${it.name} da Minha Lista?`, { ok: 'Remover', danger: true })) && ctx.toggleList(it);
 
   const hero = useMemo(() => {
     const relCats = new Set(cat.cats.movie.filter((c) => isReleaseCat(c.name)).map((c) => c.id));
@@ -55,7 +55,7 @@ export default function Home({ ctx }) {
   const eyebrow = h && (ctx.inList(h) ? 'Da sua Minha Lista' : h.type === 'series' ? 'Série em destaque' : 'Adicionado recentemente');
 
   const favMenu = (c) =>
-    confirm(`Deseja remover ${c.name} dos Favoritos?`) && ctx.toggleFav(c);
+    dialog.confirm(`Remover ${c.name} dos favoritos?`, { ok: 'Remover', danger: true }).then((ok) => ok && ctx.toggleFav(c));
   const recentMenu = (c) =>
     ctx.ask(c.name, [
       { label: 'Remover do Histórico', onClick: () => ctx.forget('live:' + c.id) },
@@ -72,12 +72,10 @@ export default function Home({ ctx }) {
             <div className="eyebrow">{eyebrow}</div>
             <h1 className="hero-title">{h.name}</h1>
             <div className="row-gap">
-              <button className="pill primary big" onClick={() => ctx.open(h)}>
-                ▶ Assistir
+              <button className="pill primary big play-btn" onClick={() => ctx.open(h)}>
+                <Icon name="play" size={18} /> Assistir
               </button>
-              <button className="pill big" onClick={() => ctx.toggleList(h)}>
-                {ctx.inList(h) ? '✓ Minha Lista' : '+ Minha Lista'}
-              </button>
+              <RoundButton icon={ctx.inList(h) ? 'check' : 'plus'} on={ctx.inList(h)} label="Minha Lista" onClick={() => ctx.toggleList(h)} />
             </div>
             <div className="dots">
               {hero.map((_, k) => (
@@ -99,7 +97,7 @@ export default function Home({ ctx }) {
               badge={fmtLeft(x)}
               sub={x.epLabel}
               onClick={() => resume(ctx, x)}
-              onLongPress={() => confirm(`Deseja remover ${x.name} do Continuar Assistindo?`) && ctx.forget(x.key)}
+              onLongPress={async () => (await dialog.confirm(`Remover ${x.name} do Continuar Assistindo?`, { ok: 'Remover', danger: true })) && ctx.forget(x.key)}
             />
           ))}
         </Shelf>
@@ -136,7 +134,7 @@ export default function Home({ ctx }) {
       </Shelf>
 
       {pins.map((p) => (
-        <Shelf key={p.kind + p.id} title={`★ ${p.name}`}>
+        <Shelf key={p.kind + p.id} title={<><Icon name="starFill" size={18} className="star-ico" /> {p.name}</>}>
           {p.items.map((it) =>
             p.kind === 'live' ? (
               <ChannelCard key={it.id} ch={it} onClick={(c) => playLive(ctx, c)} onLongPress={recentMenu} />

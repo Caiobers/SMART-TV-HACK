@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Art } from '../components/ui.jsx';
+import { Art, DetailHero, Icon, RoundButton } from '../components/ui.jsx';
 import { playMovie } from '../lib/actions.js';
 import { fmtLeft, isFinished } from '../lib/store.js';
 
@@ -26,11 +26,7 @@ export default function MovieDetail({ ctx, item, onClose }) {
 
   return (
     <div className="detail">
-      <Art src={back || item.img} name={item.name} className="detail-bg" showName={false} />
-      <div className="detail-shade" />
-      <button className="pill detail-close" onClick={onClose}>
-        ‹ Voltar
-      </button>
+      <DetailHero src={back || item.img} name={item.name} onClose={onClose} />
       <div className="detail-body">
         <Art src={item.img} name={item.name} className="detail-poster" />
         <div className="detail-info">
@@ -40,18 +36,12 @@ export default function MovieDetail({ ctx, item, onClose }) {
           <p className="synopsis">{info ? info.plot || info.description || 'Sem sinopse.' : 'Carregando…'}</p>
           {info && info.cast && <p className="muted small">Elenco: {info.cast}</p>}
           <div className="row-gap wrap">
-            <button className="pill primary big" onClick={() => playMovie(ctx, { ...item, ext: (info && info.container_extension) || item.ext, wide: (info && Array.isArray(info.backdrop_path) && info.backdrop_path[0]) || '' }, canResume ? h.pos : 0)}>
-              ▶ Assistir
+            <button className="pill primary big play-btn" onClick={() => playMovie(ctx, { ...item, ext: (info && info.container_extension) || item.ext, wide: (info && Array.isArray(info.backdrop_path) && info.backdrop_path[0]) || '' }, canResume ? h.pos : 0)}>
+              <Icon name="play" size={18} /> {canResume ? 'Continuar' : 'Assistir'}
             </button>
-            <button className="pill big" onClick={() => ctx.toggleList(item)}>
-              {ctx.inList(item) ? '✓ Minha Lista' : '+ Minha Lista'}
-            </button>
-            <button className={'pill round' + (r === 1 ? ' on' : '')} onClick={() => ctx.rate(item, 1)} aria-label="Gostei">
-              👍
-            </button>
-            <button className={'pill round' + (r === -1 ? ' on' : '')} onClick={() => ctx.rate(item, -1)} aria-label="Não gostei">
-              👎
-            </button>
+            <RoundButton icon={ctx.inList(item) ? 'check' : 'plus'} on={ctx.inList(item)} label="Minha Lista" onClick={() => ctx.toggleList(item)} />
+            <RoundButton icon="thumbUp" on={r === 1} label="Gostei" onClick={() => ctx.rate(item, 1)} />
+            <RoundButton icon="thumbDown" on={r === -1} label="Não gostei" onClick={() => ctx.rate(item, -1)} />
           </div>
           {canResume && <div className="muted small">{fmtLeft(h)}</div>}
         </div>

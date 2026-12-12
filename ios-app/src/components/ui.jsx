@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { sharper } from '../lib/store.js';
+import { NativePlayer, isNativeIOS } from '../lib/player.js';
 
 // Mesma barra do Android: sem Busca e sem relógio; Ajustes é a engrenagem no canto direito.
 export const TABS = ['Início', 'Minha Lista', 'Filmes', 'Séries', 'TV ao Vivo'];
@@ -48,6 +49,7 @@ export function useLongPress(onLong, ms = 550) {
         fired.current = false;
         t.current = setTimeout(() => {
           fired.current = true;
+          haptic('medium');
           onLong();
         }, ms);
       },
@@ -80,6 +82,30 @@ export function Hold({ onLong, onClick, children, ...rest }) {
   );
 }
 
+/** Topo da página do título, no estilo do app TV: imagem de ponta a ponta que some num degradê. */
+export function DetailHero({ src, name, onClose }) {
+  return (
+    <>
+      <div className="detail-hero">
+        <Art src={src} name={name} showName={false} wide hq />
+        <div className="hero-fade" />
+      </div>
+      <button className="round-glass detail-close" onClick={onClose} aria-label="Voltar">
+        <Icon name="chevronLeft" size={22} />
+      </button>
+    </>
+  );
+}
+
+/** Botão redondo de vidro com ícone (Minha Lista, joinhas). */
+export function RoundButton({ icon, on, label, onClick }) {
+  return (
+    <button className={'round-glass action' + (on ? ' on' : '')} onClick={onClick} aria-label={label} title={label}>
+      <Icon name={icon} size={22} />
+    </button>
+  );
+}
+
 export function Card({ item, shape = 'poster', onClick, progress, badge, sub, onLongPress, caption }) {
   const t = useRef(0);
   const long = useRef(false);
@@ -88,6 +114,7 @@ export function Card({ item, shape = 'poster', onClick, progress, badge, sub, on
     long.current = false;
     t.current = setTimeout(() => {
       long.current = true;
+      haptic('medium');
       onLongPress(item);
     }, 550);
   };
@@ -226,25 +253,155 @@ export function ChannelCard({ ch, onClick, onLongPress }) {
   );
 }
 
-/** Lista de opções (o "segurar OK" do Android). options: [{label, danger, onClick}] */
-export function Options({ title, sub, options, onClose, noCancel }) {
+/* ---------- Ícones de linha (estilo SF Symbols) ---------- */
+const ICONS = {
+  play: <path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" fill="currentColor" />,
+  plus: <path d="M12 5v14M5 12h14" />,
+  check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  chevronLeft: <path d="M15 5l-7 7 7 7" />,
+  chevronRight: <path d="M9 5l7 7-7 7" />,
+  xmark: <path d="M6 6l12 12M18 6L6 18" />,
+  star: <path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.6 9.7l5.8-.8z" strokeLinejoin="round" />,
+  starFill: <path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.6 9.7l5.8-.8z" fill="currentColor" strokeLinejoin="round" />,
+  thumbUp: <path d="M7 10.5V20H4.5a1 1 0 0 1-1-1v-7.5a1 1 0 0 1 1-1zM7 10.5l3.6-6.3a1.6 1.6 0 0 1 3 1l-.8 4h5.4a2 2 0 0 1 2 2.4l-1.3 6.8a2 2 0 0 1-2 1.6H7" strokeLinejoin="round" />,
+  thumbDown: <path d="M17 13.5V4h2.5a1 1 0 0 1 1 1v7.5a1 1 0 0 1-1 1zM17 13.5l-3.6 6.3a1.6 1.6 0 0 1-3-1l.8-4H5.8a2 2 0 0 1-2-2.4l1.3-6.8a2 2 0 0 1 2-1.6H17" strokeLinejoin="round" />,
+  search: (
+    <>
+      <circle cx="10.5" cy="10.5" r="6.5" />
+      <path d="M15.5 15.5L21 21" />
+    </>
+  ),
+  pip: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="2.5" />
+      <rect x="12" y="11.5" width="6.5" height="5" rx="1" fill="currentColor" stroke="none" />
+    </>
+  ),
+  info: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v6M12 7.5v.5" />
+    </>
+  ),
+  eyeSlash: <path d="M3 3l18 18M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 8.5 4.5 9.5 6a17 17 0 0 1-2.6 3.2M6.5 7.6C4.6 8.9 3.2 10.7 2.5 12c1 1.5 4.5 6 9.5 6 1.5 0 2.9-.4 4.1-1M9.9 9.9a3 3 0 0 0 4.2 4.2" />,
+  trash: <path d="M4.5 7h15M9.5 7V4.8h5V7M6.5 7l1 12.5h9l1-12.5" strokeLinejoin="round" />,
+};
+export function Icon({ name, size = 20, className = '' }) {
+  return (
+    <svg className={'icon ' + className} viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+      {ICONS[name]}
+    </svg>
+  );
+}
+
+/* ---------- Vibração leve (Taptic Engine pelo plugin nativo) ---------- */
+export function haptic(style = 'light') {
+  if (!isNativeIOS()) return;
+  NativePlayer.haptic({ style }).catch(() => {});
+}
+
+/* ---------- Diálogos no estilo iOS (no lugar de confirm/prompt do navegador) ---------- */
+let pushDialog = null;
+export const dialog = {
+  /** Promise<boolean> */
+  confirm: (title, { sub = '', ok = 'Confirmar', danger = false } = {}) =>
+    new Promise((resolve) => (pushDialog ? pushDialog({ kind: 'confirm', title, sub, ok, danger, resolve }) : resolve(window.confirm(title)))),
+  /** Promise<string|null> */
+  prompt: (title, { sub = '', value = '', placeholder = '', ok = 'OK', numeric = false, secure = false, maxLength = 40 } = {}) =>
+    new Promise((resolve) =>
+      pushDialog ? pushDialog({ kind: 'prompt', title, sub, value, placeholder, ok, numeric, secure, maxLength, resolve }) : resolve(window.prompt(title, value)),
+    ),
+};
+
+export function DialogHost() {
+  const [d, setD] = useState(null);
+  const [val, setVal] = useState('');
+  useEffect(() => {
+    pushDialog = (x) => {
+      setVal(x.value || '');
+      setD(x);
+    };
+    return () => (pushDialog = null);
+  }, []);
+  if (!d) return null;
+  const done = (v) => {
+    setD(null);
+    d.resolve(v);
+  };
+  const cancel = () => done(d.kind === 'confirm' ? false : null);
+  return (
+    <div className="alert-bg" onClick={cancel}>
+      <form
+        className="alert glass-strong"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          done(d.kind === 'confirm' ? true : val);
+        }}
+      >
+        <div className="alert-body">
+          <h3>{d.title}</h3>
+          {d.sub && <p>{d.sub}</p>}
+          {d.kind === 'prompt' && (
+            <input
+              className="alert-input"
+              value={val}
+              autoFocus
+              placeholder={d.placeholder}
+              maxLength={d.maxLength}
+              type={d.secure ? 'password' : 'text'}
+              inputMode={d.numeric ? 'numeric' : undefined}
+              pattern={d.numeric ? '[0-9]*' : undefined}
+              onChange={(e) => setVal(d.numeric ? e.target.value.replace(/\D/g, '') : e.target.value)}
+            />
+          )}
+        </div>
+        <div className="alert-btns">
+          <button type="button" onClick={cancel}>
+            Cancelar
+          </button>
+          <button type="submit" className={'strong' + (d.danger ? ' danger' : '')}>
+            {d.ok}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/**
+ * Folha de opções no estilo iOS (sobe de baixo, com alça). Com `preview` (um título), vira o menu de
+ * contexto: a capa ampliada em cima e as ações embaixo. options: [{label, icon, danger, onClick}]
+ */
+export function Options({ title, sub, options, onClose, noCancel, preview }) {
   return (
     <div className="sheet-bg" onClick={() => onClose()}>
-      <div className="sheet glass-strong options" onClick={(e) => e.stopPropagation()}>
-        <h2>{title}</h2>
-        {sub && <p className="muted small opt-sub">{sub}</p>}
-        {options.map((o) => (
-          <button
-            key={o.label}
-            className={'opt' + (o.danger ? ' danger' : '')}
-            onClick={() => {
-              onClose(true);
-              o.onClick();
-            }}
-          >
-            {o.label}
-          </button>
-        ))}
+      <div className={'sheet glass-strong options' + (preview ? ' with-preview' : '')} onClick={(e) => e.stopPropagation()}>
+        <div className="grabber" />
+        {preview && (
+          <div className="ctx-preview">
+            <Art src={preview.img} name={preview.name} className="ctx-poster" />
+          </div>
+        )}
+        <div className="opt-head">
+          <h2>{title}</h2>
+          {sub && <p className="muted small opt-sub">{sub}</p>}
+        </div>
+        <div className="opt-group">
+          {options.map((o) => (
+            <button
+              key={o.label}
+              className={'opt' + (o.danger ? ' danger' : '')}
+              onClick={() => {
+                onClose(true);
+                o.onClick();
+              }}
+            >
+              <span>{o.label}</span>
+              {o.icon && <Icon name={o.icon} size={20} />}
+            </button>
+          ))}
+        </div>
         {!noCancel && (
           <button className="opt cancel" onClick={() => onClose()}>
             Cancelar
@@ -289,28 +446,34 @@ export function EmptyCard({ title, hint, onClick }) {
 
 export function NavBar({ tab, onTab }) {
   const ref = useRef(null);
+  const [glide, setGlide] = useState(null);
+  // A "gota" de vidro desliza até a aba ativa (com mola), como a barra de abas do iOS 26.
   useEffect(() => {
-    const el = ref.current && ref.current.querySelector('.tab.on');
-    if (el) el.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+    const nav = ref.current;
+    const el = nav && nav.querySelector('.tab.on');
+    if (!el) return setGlide(null);
+    const place = () => setGlide({ x: el.offsetLeft, w: el.offsetWidth });
+    place();
+    el.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
   }, [tab]);
   return (
     <header className="nav">
       <div className="nav-scrim" />
       <nav className="tabs glass" ref={ref}>
+        {glide && <span className="tab-glider" style={{ transform: `translateX(${glide.x}px)`, width: glide.w }} />}
         {TABS.map((t) => (
-          <button key={t} className={'tab' + (t === tab ? ' on' : '')} onClick={() => onTab(t)}>
+          <button key={t} className={'tab' + (t === tab ? ' on' : '')} onClick={() => (t !== tab && haptic(), onTab(t))}>
             {t}
           </button>
         ))}
       </nav>
-      <div className="nav-actions">
-        <button className={'gear glass' + (tab === 'Busca' ? ' on' : '')} onClick={() => onTab('Busca')} aria-label="Buscar em tudo">
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-            <circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" strokeWidth="2.4" />
-            <path d="M15.5 15.5L21 21" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
-          </svg>
+      <div className="nav-actions glass">
+        <button className={'gear' + (tab === 'Busca' ? ' on' : '')} onClick={() => onTab('Busca')} aria-label="Buscar em tudo">
+          <Icon name="search" size={21} />
         </button>
-        <button className={'gear glass' + (tab === 'Ajustes' ? ' on' : '')} onClick={() => onTab('Ajustes')} aria-label="Ajustes">
+        <button className={'gear' + (tab === 'Ajustes' ? ' on' : '')} onClick={() => onTab('Ajustes')} aria-label="Ajustes">
           <GearIcon />
         </button>
       </div>
@@ -349,7 +512,7 @@ export function Sheet({ title, onClose, children }) {
         <div className="sheet-head">
           <h2>{title}</h2>
           <button className="x" onClick={onClose} aria-label="Fechar">
-            ✕
+            <Icon name="xmark" size={14} />
           </button>
         </div>
         {children}
@@ -411,7 +574,7 @@ export function LupaField({ value, onChange, placeholder }) {
         }}
         aria-label="Fechar busca"
       >
-        ✕
+        <Icon name="xmark" size={14} />
       </button>
     </div>
   );

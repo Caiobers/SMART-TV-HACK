@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChannelLogo, Hold, LupaField, matchWords } from '../components/ui.jsx';
+import { ChannelLogo, Hold, Icon, LupaField, matchWords } from '../components/ui.jsx';
 import { playLive, recentChannels } from '../lib/actions.js';
 import { kindOf, liveSources } from '../lib/player.js';
 
@@ -56,7 +56,7 @@ function ChannelRow({ ctx, ch, fav, selected, onSelect, onMenu }) {
         <span className="chrow-name">{ch.name}</span>
         <span className="chrow-now">{cur ? cur.title : ' '}</span>
       </span>
-      {fav && <span className="fav-star">★</span>}
+      {fav && <Icon name="starFill" size={15} className="fav-star" />}
     </Hold>
   );
 }
@@ -124,11 +124,11 @@ function Preview({ ctx, ch, paused, onFull, prev, onPrev }) {
           {ch.num > 0 && <span className="num">{ch.num}</span>}
           <h2>{ch.name}</h2>
           <button className={'pill' + (fav ? ' on' : '')} onClick={() => ctx.toggleFav(ch)}>
-            {fav ? '★ Favorito' : '☆ Favoritar canal'}
+            <Icon name={fav ? 'starFill' : 'star'} size={16} className={fav ? 'star-ico' : ''} /> {fav ? 'Favorito' : 'Favoritar'}
           </button>
           {prev && (
             <button className="pill" onClick={onPrev} title={prev.name}>
-              ↩ Canal anterior
+              <Icon name="chevronLeft" size={16} /> Canal anterior
             </button>
           )}
         </div>

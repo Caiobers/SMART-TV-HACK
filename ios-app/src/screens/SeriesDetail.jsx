@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Art, Pill, useLongPress } from '../components/ui.jsx';
+import { Art, DetailHero, Icon, Pill, RoundButton, useLongPress } from '../components/ui.jsx';
 import { nextEpisodeOf, playEpisode, seasonsOf } from '../lib/actions.js';
 import { isFinished } from '../lib/store.js';
 import { NativePlayer, isNativeIOS } from '../lib/player.js';
@@ -93,11 +93,7 @@ export default function SeriesDetail({ ctx, item, onClose }) {
 
   return (
     <div className="detail">
-      <Art src={back || item.img} name={item.name} className="detail-bg" showName={false} />
-      <div className="detail-shade" />
-      <button className="pill detail-close" onClick={onClose}>
-        ‹ Voltar
-      </button>
+      <DetailHero src={back || item.img} name={item.name} onClose={onClose} />
       <div className="detail-body col">
         <div className="detail-top">
           <Art src={item.img} name={item.name} className="detail-poster" />
@@ -108,24 +104,18 @@ export default function SeriesDetail({ ctx, item, onClose }) {
             <p className="synopsis">{data ? info.plot || item.plot || 'Sem sinopse.' : err || 'Carregando…'}</p>
             <div className="row-gap wrap">
               {resumeEp && (
-                <button className="pill primary big" onClick={() => playEpisode(ctx, sItem, resumeEp, nextEp || isFinished(h) ? 0 : h.pos)}>
-                  ▶ {nextEp ? 'Assistir' : 'Continuar'} T{resumeEp.season}E{resumeEp.episode}
+                <button className="pill primary big play-btn" onClick={() => playEpisode(ctx, sItem, resumeEp, nextEp || isFinished(h) ? 0 : h.pos)}>
+                  <Icon name="play" size={18} /> {nextEp ? 'Assistir' : 'Continuar'} T{resumeEp.season}E{resumeEp.episode}
                 </button>
               )}
               {!resumeEp && seasons[0] && seasons[0].eps[0] && (
-                <button className="pill primary big" onClick={() => playEpisode(ctx, sItem, seasons[0].eps[0])}>
-                  ▶ Assistir T{seasons[0].eps[0].season}E{seasons[0].eps[0].episode}
+                <button className="pill primary big play-btn" onClick={() => playEpisode(ctx, sItem, seasons[0].eps[0])}>
+                  <Icon name="play" size={18} /> Assistir T{seasons[0].eps[0].season}E{seasons[0].eps[0].episode}
                 </button>
               )}
-              <button className="pill big" onClick={() => ctx.toggleList(item)}>
-                {ctx.inList(item) ? '✓ Minha Lista' : '+ Minha Lista'}
-              </button>
-              <button className={'pill round' + (r === 1 ? ' on' : '')} onClick={() => ctx.rate(item, 1)} aria-label="Gostei">
-                👍
-              </button>
-              <button className={'pill round' + (r === -1 ? ' on' : '')} onClick={() => ctx.rate(item, -1)} aria-label="Não gostei">
-                👎
-              </button>
+              <RoundButton icon={ctx.inList(item) ? 'check' : 'plus'} on={ctx.inList(item)} label="Minha Lista" onClick={() => ctx.toggleList(item)} />
+              <RoundButton icon="thumbUp" on={r === 1} label="Gostei" onClick={() => ctx.rate(item, 1)} />
+              <RoundButton icon="thumbDown" on={r === -1} label="Não gostei" onClick={() => ctx.rate(item, -1)} />
             </div>
           </div>
         </div>

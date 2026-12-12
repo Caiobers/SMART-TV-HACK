@@ -39,8 +39,25 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "play", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "probe", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "probe", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "haptic", returnType: CAPPluginReturnPromise)
     ]
+
+    /// Vibração leve do Taptic Engine (favoritar, adicionar à lista, menus).
+    @objc func haptic(_ call: CAPPluginCall) {
+        let style = call.getString("style") ?? "light"
+        DispatchQueue.main.async {
+            switch style {
+            case "success":
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            case "medium":
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            default:
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
+            call.resolve()
+        }
+    }
 
     /// Mesmo User-Agent do Holos TV do Android: muitos servidores IPTV só liberam players conhecidos
     /// e recusam o "AppleCoreMedia" padrão do AVPlayer (o vídeo não abria no iPad por isso).

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { kindOf } from '../lib/player.js';
+import { Icon } from './ui.jsx';
 
 /**
  * Player web (fallback do player nativo, e o único no navegador do PC).
@@ -175,15 +176,15 @@ export default function WebPlayer({ sources, title, startAt = 0, live, onClose, 
     <div className="player" onPointerDown={poke}>
       <video ref={video} playsInline autoPlay controls x-webkit-airplay="allow" autopictureinpicture="" />
       <div className={'player-top' + (bar || error ? '' : ' hidden')}>
-        <button className="pill" onClick={() => close()}>
-          ✕ Fechar
+        <button className="round-glass" onClick={() => close()} aria-label="Fechar">
+          <Icon name="xmark" size={20} />
         </button>
         <div className="player-title">
           {title}
           {live && <span className="live-dot">AO VIVO</span>}
         </div>
-        <button className="pill" onClick={pip}>
-          PiP
+        <button className="round-glass" onClick={pip} aria-label="Picture in Picture">
+          <Icon name="pip" size={20} />
         </button>
       </div>
       {idle && (

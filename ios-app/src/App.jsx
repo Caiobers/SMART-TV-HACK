@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { NavBar, Options, Spinner } from './components/ui.jsx';
+import { DialogHost, NavBar, Options, Spinner, haptic } from './components/ui.jsx';
 import WebPlayer from './components/WebPlayer.jsx';
 import { nextEpisodeOf, playEpisode, seasonsOf } from './lib/actions.js';
 import { indexCatalog, loadCatalog } from './lib/catalog.js';
@@ -118,6 +118,7 @@ export default function App() {
       d.myList = had ? d.myList.filter((x) => x !== k) : [k, ...d.myList];
       return d;
     });
+    haptic(had ? 'light' : 'success');
     say(had ? 'Removido da Minha Lista' : 'Adicionado à Minha Lista');
   };
   const rate = (it, v) =>
@@ -133,6 +134,7 @@ export default function App() {
       d.favs = had ? d.favs.filter((x) => x !== ch.id) : [ch.id, ...d.favs];
       return d;
     });
+    haptic(had ? 'light' : 'success');
     say(had ? 'Canal removido dos favoritos' : 'Canal favoritado');
   };
   const markLive = (ch) =>
@@ -148,6 +150,7 @@ export default function App() {
       d.pins = had ? d.pins.filter((p) => pinKey(p) !== pinKey(c)) : [...d.pins, { kind: c.kind, id: c.id, name: c.name }];
       return d;
     });
+    haptic(had ? 'light' : 'success');
     say(had ? `${c.name} saiu dos favoritos` : `★ ${c.name} favoritada: aparece no Início e no topo das categorias`);
   };
   const hideKey = (h) => `${h.kind}:${h.type}:${h.id}`;
@@ -338,9 +341,14 @@ export default function App() {
     listMenu: (it) =>
       setOptions({
         title: it.name,
-        options: inList(it)
-          ? [{ label: 'Remover da Minha Lista', danger: true, onClick: () => toggleList(it) }]
-          : [{ label: 'Adicionar à Minha Lista', onClick: () => toggleList(it) }],
+        preview: it,
+        options: [
+          inList(it)
+            ? { label: 'Remover da Minha Lista', icon: 'xmark', danger: true, onClick: () => toggleList(it) }
+            : { label: 'Adicionar à Minha Lista', icon: 'plus', onClick: () => toggleList(it) },
+          { label: 'Ver detalhes', icon: 'info', onClick: () => setDetail(it) },
+          { label: it.type === 'movie' ? 'Ocultar filme' : 'Ocultar série', icon: 'eyeSlash', onClick: () => hide({ kind: it.type, type: 'item', id: it.id, name: it.name }) },
+        ],
       }),
     openCatalog: (kind, cid) => {
       setCatTarget((t) => ({ ...t, [kind]: { cid: cid || '__all', n: Date.now() } }));
@@ -394,6 +402,7 @@ export default function App() {
   } else {
     body = (
       <>
+        {tab !== 'Início' && <h1 className="large-title page">{tab === 'Busca' ? 'Buscar' : tab}</h1>}
         {tab === 'Início' && <Home ctx={ctx} />}
         {tab === 'Minha Lista' && <MyList ctx={ctx} />}
         {tab === 'Filmes' && <Catalog ctx={ctx} kind="movie" key="movie" target={catTarget.movie} />}
@@ -453,6 +462,7 @@ export default function App() {
         </div>
       )}
       {toast && <div className="toast glass-strong">{toast}</div>}
+      <DialogHost />
     </div>
   );
 }
