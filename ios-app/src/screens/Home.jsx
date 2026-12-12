@@ -58,9 +58,38 @@ export default function Home({ ctx }) {
   useEffect(() => {
     if (i >= hero.length) setI(0);
     if (hero.length < 2) return;
-    const t = setInterval(() => setI((x) => (x + 1) % hero.length), 8000);
-    return () => clearInterval(t);
-  }, [hero.length]);
+    // Troca a cada 8 s; deslizar reinicia a contagem.
+    const t = setTimeout(() => setI((x) => (x + 1) % hero.length), 8000);
+    return () => clearTimeout(t);
+  }, [hero.length, i]);
+
+  // Deslizar o destaque para o lado: próximo / anterior. Tocar na arte abre a página do título.
+  const swipe = React.useRef(null);
+  const heroTouch = {
+    onTouchStart: (e) => {
+      const t = e.touches[0];
+      swipe.current = { x: t.clientX, y: t.clientY, moved: false };
+    },
+    onTouchEnd: (e) => {
+      const s0 = swipe.current;
+      if (!s0 || hero.length < 2) return;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - s0.x;
+      const dy = t.clientY - s0.y;
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+        s0.moved = true;
+        setI((x) => (x + (dx < 0 ? 1 : -1) + hero.length) % hero.length);
+      }
+    },
+    onClick: (e) => {
+      if (swipe.current && swipe.current.moved) {
+        swipe.current = null;
+        return;
+      }
+      if (e.target.closest('button')) return;
+      if (h) ctx.open(h);
+    },
+  };
 
   const { cont } = historyLists(pdata);
   const favs = pdata.favs.map((id) => cat.byKey.get('live:' + id)).filter(Boolean);
@@ -240,8 +269,8 @@ export default function Home({ ctx }) {
   return (
     <div className="page home">
       {h && (
-        <section className="hero">
-          <Art src={hSrc} name={h.name} className="hero-bg" showName={false} wide hq />
+        <section className="hero" {...heroTouch}>
+          <Art key={h.type + h.id} src={hSrc} name={h.name} className="hero-bg" showName={false} wide hq />
           <div className="hero-shade" />
           <div className="hero-info">
             <div className="eyebrow">{eyebrow}</div>
