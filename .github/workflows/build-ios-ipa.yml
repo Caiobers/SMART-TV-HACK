@@ -1,6 +1,6 @@
 # Gera o Holos TV para iPhone/iPad (.ipa SEM assinatura) a cada push que mexe em ios-app/.
 # O SideStore assina o .ipa com o seu Apple ID na hora de instalar.
-# Download: aba Actions > execução mais recente > Artifacts:
+# Download: Releases > "Holos TV iOS (mais recente)" (o .ipa direto), ou aba Actions > execução mais recente > Artifacts:
 #   IPTV-AppleTV    = versão com Caio e Luana
 #   Holos-TV-Solto  = versão solta para dar a outras pessoas (sem pessoas; o primeiro acesso pede o nome)
 name: Build iOS IPA
@@ -11,6 +11,9 @@ on:
       - 'ios-app/**'
       - '.github/workflows/build-ios-ipa.yml'
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 concurrency:
   group: ios-ipa-${{ github.ref }}
@@ -93,6 +96,18 @@ jobs:
           path: ios-app/${{ matrix.ipa }}.ipa
           retention-days: 30
           if-no-files-found: error
+
+      # Também publica o .ipa direto (sem .zip) na release "ios-latest", sempre substituindo o anterior.
+      - name: Publicar na release ios-latest
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view ios-latest >/dev/null 2>&1 || \
+            gh release create ios-latest --prerelease --title "Holos TV iOS (mais recente)" \
+              --notes "Baixe IPTV-AppleTV.ipa (sua versão) ou Holos-TV-Solto.ipa (para dar a outras pessoas). Atualizado a cada build." || true
+          sleep 3
+          gh release upload ios-latest "${{ matrix.ipa }}.ipa" --clobber
 
       - name: Log do Xcode (se falhar)
         if: failure()
