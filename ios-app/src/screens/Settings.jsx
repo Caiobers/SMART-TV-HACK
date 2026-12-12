@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Avatar, Icon, Pill, dialog, pickPhoto } from '../components/ui.jsx';
-import { capabilities, isNativeIOS } from '../lib/player.js';
+import { NativePlayer, capabilities, isNativeIOS } from '../lib/player.js';
 import { COLORS, fmtAgo, isFinished, newPerson } from '../lib/store.js';
 import { playLive, resume } from '../lib/actions.js';
 
@@ -231,6 +231,67 @@ function Hidden({ ctx }) {
   );
 }
 
+/** Diagnóstico do player: testa um canal, um filme e um episódio com o mesmo caminho do AVPlayer. */
+function Diagnose({ ctx }) {
+  const [lines, setLines] = useState(null);
+  const run = async () => {
+    const { cat, api, pdata } = ctx;
+    const ch = pdata.favs.map((id) => cat.byKey.get('live:' + id)).find(Boolean) || cat.live[0];
+    const mv = pdata.myList.map((k) => cat.byKey.get(k)).find((x) => x && x.type === 'movie') || cat.movie[0];
+    const tests = [];
+    if (ch) tests.push(['Canal', ch.name, api.liveUrl(ch.id, 'm3u8')]);
+    if (mv) tests.push(['Filme', mv.name, api.movieUrl(mv.id, mv.ext)]);
+    const out = [];
+    setLines([{ k: 'Testando…', v: '' }]);
+    const hide = (u) => {
+      try {
+        const x = new URL(u);
+        return `${x.protocol}//${x.host} · .${(x.pathname.split('.').pop() || '?').slice(0, 5)}`;
+      } catch {
+        return '';
+      }
+    };
+    for (const [kind, name, url] of tests) {
+      out.push({ k: `${kind}: ${name}`, v: hide(url), head: true });
+      if (!isNativeIOS()) {
+        out.push({ k: 'Só funciona no app do iPad/iPhone', v: '' });
+        continue;
+      }
+      try {
+        const r = await NativePlayer.check({ url });
+        out.push({ k: 'Servidor', v: r.error ? r.error : `HTTP ${r.status} · ${r.type || 'sem tipo'}${r.final && r.final !== url ? ' · redireciona para ' + hide(r.final) : ''}`, bad: !r.ok });
+      } catch (e) {
+        out.push({ k: 'Servidor', v: e.message, bad: true });
+      }
+      try {
+        const r = await NativePlayer.probe({ url });
+        out.push({ k: 'AVPlayer', v: r.duration > 0 ? `abre (duração ${Math.round(r.duration / 60)} min)` : 'abre (ao vivo)' });
+      } catch (e) {
+        out.push({ k: 'AVPlayer', v: e.message, bad: true });
+      }
+      setLines([...out]);
+    }
+    setLines(out);
+  };
+  return (
+    <>
+      <Row label="Diagnóstico do player" hint="Testa um canal e um filme da sua lista. Se o player não abrir, me mande um print do resultado.">
+        <Pill onClick={run}>Rodar diagnóstico</Pill>
+      </Row>
+      {lines && (
+        <div className="diag">
+          {lines.map((l, i) => (
+            <div key={i} className={'diag-row' + (l.head ? ' head' : '') + (l.bad ? ' bad' : '')}>
+              <span>{l.k}</span>
+              <span>{l.v}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 function Playback({ ctx }) {
   const { prefs, setPrefs } = ctx;
   const [caps, setCaps] = useState(null);
@@ -256,6 +317,7 @@ function Playback({ ctx }) {
           Web
         </Pill>
       </Row>
+      <Diagnose ctx={ctx} />
       {caps && (
         <Row label="Este aparelho">
           <span className="muted small">

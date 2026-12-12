@@ -40,8 +40,37 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
         CAPPluginMethod(name: "play", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "probe", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "haptic", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "haptic", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "check", returnType: CAPPluginReturnPromise)
     ]
+
+    /// Mensagem de erro detalhada (para o diagnóstico): erro do AVPlayer, código e o HTTP do servidor.
+    static func describe(_ item: AVPlayerItem, url: URL) -> String {
+        var parts: [String] = []
+        if let e = item.error as NSError? {
+            parts.append("\(e.localizedDescription) [\(e.domain) \(e.code)]")
+            if let u = e.userInfo[NSUnderlyingErrorKey] as? NSError {
+                parts.append("causa: \(u.localizedDescription) [\(u.domain) \(u.code)]")
+            }
+        }
+        if let ev = item.errorLog()?.events.last {
+            parts.append("HTTP \(ev.errorStatusCode) \(ev.errorComment ?? "")")
+        }
+        parts.append("arquivo .\(url.pathExtension.isEmpty ? "?" : url.pathExtension)")
+        return parts.joined(separator: " · ")
+    }
+
+    /// Diagnóstico: abre a URL com o mesmo User-Agent e devolve só o cabeçalho da resposta
+    /// (status HTTP, tipo do conteúdo e endereço final depois de redirecionamentos).
+    @objc func check(_ call: CAPPluginCall) {
+        guard let raw = call.getString("url"), let url = URL(string: raw) else {
+            call.reject("URL inválida")
+            return
+        }
+        HeaderProbe.run(url: url, userAgent: NativePlayerPlugin.userAgent) { res in
+            call.resolve(res)
+        }
+    }
 
     /// Vibração leve do Taptic Engine (favoritar, adicionar à lista, menus).
     @objc func haptic(_ call: CAPPluginCall) {
@@ -156,12 +185,17 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
                 DispatchQueue.main.async {
                     guard let self = self else { return }
                     if it.status == .failed {
-                        self.finish(error: it.error?.localizedDescription ?? "Falha ao abrir o vídeo")
+                        self.finish(error: NativePlayerPlugin.describe(it, url: url))
                     } else if it.status == .readyToPlay && !self.didSeek {
                         self.didSeek = true
                         player.seek(to: CMTime(seconds: startAt, preferredTimescale: 600))
                     }
                 }
+            }
+            // Servidor que não responde: em vez de tela preta eterna, fecha com o motivo depois de 30 s.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
+                guard let self = self, self.pendingCall === call, item.status != .readyToPlay else { return }
+                self.finish(error: "Tempo esgotado: o vídeo não começou em 30 s · " + NativePlayerPlugin.describe(item, url: url))
             }
             self.timeObserver = player.addPeriodicTimeObserver(
                 forInterval: CMTime(seconds: 10, preferredTimescale: 1), queue: .main
@@ -322,6 +356,53 @@ class HolosPlayerViewController: AVPlayerViewController {
         super.viewDidDisappear(animated)
         if presentingViewController == nil {
             onClose?()
+        }
+    }
+}
+
+/// Lê só o cabeçalho HTTP de uma URL (cancela assim que a resposta chega; serve para streams infinitos).
+final class HeaderProbe: NSObject, URLSessionDataDelegate {
+    private var done: (([String: Any]) -> Void)?
+    private var session: URLSession?
+    private var timer: Timer?
+
+    static func run(url: URL, userAgent: String, done: @escaping ([String: Any]) -> Void) {
+        let p = HeaderProbe()
+        p.done = done
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 15
+        let s = URLSession(configuration: cfg, delegate: p, delegateQueue: .main)
+        p.session = s
+        var req = URLRequest(url: url)
+        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        s.dataTask(with: req).resume()
+        p.timer = Timer.scheduledTimer(withTimeInterval: 20, repeats: false) { _ in p.finish(["ok": false, "error": "Tempo esgotado (20 s)"]) }
+    }
+
+    private func finish(_ r: [String: Any]) {
+        timer?.invalidate()
+        guard let d = done else { return }
+        done = nil
+        session?.invalidateAndCancel()
+        session = nil
+        d(r)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        let h = response as? HTTPURLResponse
+        finish([
+            "ok": (h?.statusCode ?? 0) < 400,
+            "status": h?.statusCode ?? 0,
+            "type": response.mimeType ?? "",
+            "final": response.url?.absoluteString ?? ""
+        ])
+        completionHandler(.cancel)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let e = error as NSError? {
+            finish(["ok": false, "error": "\(e.localizedDescription) [\(e.domain) \(e.code)]"])
         }
     }
 }

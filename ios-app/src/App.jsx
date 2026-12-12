@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DialogHost, NavBar, Options, Spinner, haptic } from './components/ui.jsx';
+import { DialogHost, NavBar, Options, Spinner, dialog, haptic } from './components/ui.jsx';
 import WebPlayer from './components/WebPlayer.jsx';
 import { nextEpisodeOf, playEpisode, seasonsOf } from './lib/actions.js';
 import { indexCatalog, loadCatalog } from './lib/catalog.js';
@@ -286,7 +286,13 @@ export default function App() {
           }
           return;
         } catch (e) {
-          say(`Player nativo: ${(e && e.message) || 'falhou'}. Tentando o player web…`);
+          if (sub) sub.remove();
+          sub = null;
+          const go = await dialog.confirm('O player nativo não abriu', {
+            sub: `${(e && e.message) || 'Erro desconhecido'}\n\nDá para tentar no player web ou rodar o Diagnóstico em Ajustes › Reprodução.`,
+            ok: 'Player web',
+          });
+          if (!go) return;
         } finally {
           if (sub) sub.remove();
         }

@@ -38,9 +38,6 @@ export default function MyList({ ctx }) {
 
   return (
     <div className="page">
-      <div className="page-head">
-        <h1>Minha Lista</h1>
-      </div>
       {cont.length > 0 && (
         <Shelf title="Continuar Assistindo">
           {cont.map((x) => (

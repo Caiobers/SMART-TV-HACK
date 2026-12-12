@@ -716,3 +716,27 @@ h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .toast { font-size: 15px; padding: 12px 20px; }
 .upnext { border-radius: 26px; }
 .cat .cat-name { font-size: inherit; color: inherit; font-weight: inherit; margin: 0; }
+
+/* ---------- Início: olho nas fileiras e "Organizar Início" ---------- */
+.eye-btn { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; color: var(--text2); background: rgba(255, 255, 255, 0.08); }
+.eye-btn:active { transform: scale(0.9); }
+.shelf.collapsed .shelf-head h2 { color: var(--text2); }
+.shelf.collapsed { margin-bottom: 8px; }
+.home-edit { display: flex; justify-content: center; padding: 18px 0 30px; }
+.home-edit .pill { gap: 8px; }
+.organize { max-height: 86vh; }
+.org-list { overflow-y: auto; max-height: 60vh; touch-action: none; }
+.org-row { height: 56px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 18px; font-size: 17px; background: transparent; position: relative; }
+.org-row + .org-row { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1); }
+.org-row.dragging { z-index: 2; background: rgba(60, 60, 68, 0.95); border-radius: 14px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5); transform-origin: center; }
+.org-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.org-grip { width: 48px; height: 48px; display: grid; place-items: center; color: var(--text3); touch-action: none; cursor: grab; }
+.org-btns { gap: 10px; }
+.org-btns .opt { flex: 1; }
+.opt.strong { background: #fff; color: #0a0a0c; }
+.diag { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 12px; border-radius: 16px; overflow: hidden; background: rgba(255, 255, 255, 0.05); }
+.diag-row { display: flex; justify-content: space-between; gap: 16px; padding: 10px 14px; font-size: 14px; }
+.diag-row span:last-child { color: var(--text2); text-align: right; word-break: break-word; }
+.diag-row.head { font-weight: 600; background: rgba(255, 255, 255, 0.06); }
+.diag-row.bad span:last-child { color: #ff6b5e; }
+.alert-body p { white-space: pre-line; }

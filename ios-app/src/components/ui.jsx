@@ -284,6 +284,14 @@ const ICONS = {
     </>
   ),
   eyeSlash: <path d="M3 3l18 18M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 8.5 4.5 9.5 6a17 17 0 0 1-2.6 3.2M6.5 7.6C4.6 8.9 3.2 10.7 2.5 12c1 1.5 4.5 6 9.5 6 1.5 0 2.9-.4 4.1-1M9.9 9.9a3 3 0 0 0 4.2 4.2" />,
+  eye: (
+    <>
+      <path d="M2.5 12c1-1.5 4.5-6 9.5-6s8.5 4.5 9.5 6c-1 1.5-4.5 6-9.5 6s-8.5-4.5-9.5-6z" strokeLinejoin="round" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
+  reorder: <path d="M4 7h16M4 12h16M4 17h16" />,
+  grip: <path d="M8 6h.01M8 12h.01M8 18h.01M16 6h.01M16 12h.01M16 18h.01" strokeWidth="3" />,
   trash: <path d="M4.5 7h15M9.5 7V4.8h5V7M6.5 7l1 12.5h9l1-12.5" strokeLinejoin="round" />,
 };
 export function Icon({ name, size = 20, className = '' }) {
