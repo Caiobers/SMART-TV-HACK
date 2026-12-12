@@ -383,7 +383,9 @@ export default function App() {
         }
       }
       // Player web: a promessa só termina quando ele fecha (a prévia da TV ao Vivo espera por isso).
-      await new Promise((done) => setPlayer({ sources, title, startAt, live, meta, done }));
+      // Filmes/episódios também passam pelo proxy local do app (servidores bloqueados no DNS).
+      const webSources = !live && isNativeIOS() ? [...new Set([...(await viaProxy(sources[0])), ...sources])] : sources;
+      await new Promise((done) => setPlayer({ sources: webSources, title, startAt, live, meta, done }));
     },
     [prefs.engine, prefs.idleMin, saveProgress, afterPlay, say],
   );
