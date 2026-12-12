@@ -31,7 +31,10 @@ final class LivePreview {
     private final View noSignal;
     private final Runnable startTask = this::startNow;
     /** Canal novo que não mostrou imagem a tempo: sai o quadro do canal anterior e volta o logo. */
-    private final Runnable slowTask = () -> showCover(true);
+    private final Runnable slowTask = () -> {
+        status("Carregando…");
+        showCover(true);
+    };
     /** Tempo até desistir de manter o quadro anterior na tela enquanto o canal novo conecta. */
     private static final long KEEP_OLD_MS = 900;
 
@@ -98,10 +101,15 @@ final class LivePreview {
             }
             if (player != null) player.stop();
             video.removeCallbacks(slowTask);
-            noSignal.setVisibility(View.VISIBLE);
+            status("Prévia indisponível");
             showCover(true);
         }
     };
+
+    private void status(String s) {
+        if (noSignal instanceof android.widget.TextView) ((android.widget.TextView) noSignal).setText(s);
+        noSignal.setVisibility(View.VISIBLE);
+    }
 
     private void showCover(boolean on) {
         cover.animate().alpha(on ? 1f : 0f).setDuration(on ? 120 : 260).start();
