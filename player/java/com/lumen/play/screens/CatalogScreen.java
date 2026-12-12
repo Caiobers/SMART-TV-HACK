@@ -316,13 +316,13 @@ public final class CatalogScreen implements Screen {
             Bg.ui(() -> {
                 if (on) favCats.add(cid);
                 else favCats.remove(cid);
-                catAdapter.notifyDataSetChanged();
-                host.hint(on ? "★  " + name + " agora aparece no Início" : name + " saiu do Início");
+                host.hint(on ? "★  " + name + " favoritada: fica no topo da lista e no Início" : name + " saiu dos favoritos");
+                load(); // reordena: favoritas logo abaixo das fixas do topo
             });
         });
     }
 
-    /** Segurar OK numa categoria: fixar no Início ou ocultar. */
+    /** Segurar OK numa categoria: favoritar (topo da lista + fileira no Início) ou ocultar. */
     private void selectCurrentCat() {
         if (!cats.hasFocus()) return;
         for (int i = 0; i < catAdapter.getCount(); i++) {
@@ -340,7 +340,7 @@ public final class CatalogScreen implements Screen {
         if (cid.startsWith("\u0001") || Db.CAT_ALL.equals(cid) || Db.CAT_FAV.equals(cid) || Db.CAT_RECENT.equals(cid)) return;
         boolean pinned = favCats.contains(cid);
         host.openPopup(new OptionsScreen(c, host, name, null,
-                new String[] {pinned ? "Tirar do Início" : "Fixar no Início", "Ocultar categoria"},
+                new String[] {pinned ? "Tirar dos favoritos" : "★  Favoritar categoria", "Ocultar categoria"},
                 new Runnable[] {
                     () -> toggleCat(pos),
                     () -> Bg.run(() -> {
@@ -375,7 +375,16 @@ public final class CatalogScreen implements Screen {
                 while (cu.moveToNext()) list.add(new String[] {cu.getString(1), cu.getString(2)});
             }
             Set<String> fc = new HashSet<>();
-            for (String[] k : db.favCategories()) if (k[0].equals(kind)) fc.add(k[1]);
+            List<String> fcOrder = new ArrayList<>();
+            for (String[] k : db.favCategories()) if (k[0].equals(kind)) { fc.add(k[1]); fcOrder.add(k[1]); }
+            // Categorias favoritas sobem para logo abaixo das fixas do topo, na ordem em que foram favoritadas.
+            List<String[]> favRows = new ArrayList<>();
+            for (String id : fcOrder) {
+                for (int i = 2; i < list.size(); i++) {
+                    if (list.get(i)[0].equals(id)) { favRows.add(list.remove(i)); break; }
+                }
+            }
+            list.addAll(2, favRows);
             Set<String> f = new HashSet<>();
             try (Cursor cu = db.favorites(kind, -1)) {
                 while (cu.moveToNext()) f.add(cu.getString(Db.C_KEY));
@@ -498,7 +507,7 @@ public final class CatalogScreen implements Screen {
             }
             String[] it = items.get(pos);
             boolean cur = it[0].equals(currentCid);
-            t.setText(favCats.contains(it[0]) ? it[1] + "  ★" : it[1]);
+            t.setText(favCats.contains(it[0]) ? "★  " + it[1] : it[1]);
             t.setTextColor(cur ? Theme.CURRENT : Theme.TEXT2);
             t.setTypeface(cur ? Theme.BOLD : Theme.MED);
             return t;
