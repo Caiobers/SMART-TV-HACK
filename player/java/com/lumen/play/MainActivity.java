@@ -732,6 +732,15 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
                 new Runnable[] {() -> {}}));
     }
 
+    /** Em segundo plano (ou com pouca memória na TV): solta as capas guardadas; elas voltam do disco ao reabrir. */
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_UI_HIDDEN || level == TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_RUNNING_CRITICAL) {
+            com.lumen.play.util.Images.clearMemory();
+        }
+    }
+
     @Override
     protected void onPause() {
         super.onPause();

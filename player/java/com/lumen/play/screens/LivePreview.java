@@ -28,17 +28,25 @@ final class LivePreview {
     private DefaultHttpDataSource.Factory http;
     private String url;
     private boolean triedHls;
+    private final View noSignal;
     private final Runnable startTask = this::startNow;
+    /** Canal novo que não mostrou imagem a tempo: sai o quadro do canal anterior e volta o logo. */
+    private final Runnable slowTask = () -> showCover(true);
+    /** Tempo até desistir de manter o quadro anterior na tela enquanto o canal novo conecta. */
+    private static final long KEEP_OLD_MS = 900;
 
-    LivePreview(Context c, TextureView video, View cover) {
+    LivePreview(Context c, TextureView video, View cover, View noSignal) {
         this.c = c;
         this.video = video;
         this.cover = cover;
+        this.noSignal = noSignal;
     }
 
     /** Canal novo sob o seletor: some com o vídeo anterior e agenda o novo. */
     void select(String streamUrl) {
         video.removeCallbacks(startTask);
+        video.removeCallbacks(slowTask);
+        noSignal.setVisibility(View.GONE);
         if (streamUrl != null && streamUrl.equals(url) && player != null && player.isPlaying()) return; // já é este
         url = streamUrl;
         if (url == null || url.isEmpty()) {
@@ -46,8 +54,10 @@ final class LivePreview {
             showCover(true);
             return;
         }
-        // O quadro do canal anterior fica na tela até o novo mostrar a primeira imagem (sem piscar preto).
+        // O quadro do canal anterior fica na tela até o novo mostrar a primeira imagem (sem piscar preto),
+        // mas só por um instante: se o canal novo demorar ou não tiver sinal, volta o logo dele.
         video.postDelayed(startTask, DWELL_MS);
+        video.postDelayed(slowTask, DWELL_MS + KEEP_OLD_MS);
     }
 
     private void startNow() {
@@ -67,7 +77,11 @@ final class LivePreview {
 
     private final Player.Listener listener = new Player.Listener() {
         @Override
-        public void onRenderedFirstFrame() { showCover(false); }
+        public void onRenderedFirstFrame() {
+            video.removeCallbacks(slowTask);
+            noSignal.setVisibility(View.GONE);
+            showCover(false);
+        }
 
         @Override
         public void onVideoSizeChanged(VideoSize vs) {}
@@ -82,6 +96,9 @@ final class LivePreview {
                 player.setPlayWhenReady(true);
                 return;
             }
+            if (player != null) player.stop();
+            video.removeCallbacks(slowTask);
+            noSignal.setVisibility(View.VISIBLE);
             showCover(true);
         }
     };
@@ -93,6 +110,8 @@ final class LivePreview {
     /** Para e libera o decodificador e a conexão. */
     void release() {
         video.removeCallbacks(startTask);
+        video.removeCallbacks(slowTask);
+        noSignal.setVisibility(View.GONE);
         url = null;
         if (player != null) {
             player.removeListener(listener);

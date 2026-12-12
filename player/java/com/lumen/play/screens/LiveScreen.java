@@ -66,6 +66,9 @@ public final class LiveScreen implements Screen {
     private final LivePreview preview;
     private final TextView infoName, infoNum, nowTitle, nowTime, nextTitle;
     private final Cards.Bar nowBar;
+    private final TextView live;
+    /** Depois de uma busca por voz: foco na lista quando os canais chegarem (ou no campo, se nada achou). */
+    private boolean focusAfterLoad;
     private String currentCid = Db.CAT_FAV; // abre sempre em Favoritos
     private int pendingCat = -1;
     private final Set<String> favs = new HashSet<>();
@@ -130,8 +133,15 @@ public final class LiveScreen implements Screen {
         FrameLayout.LayoutParams ll = new FrameLayout.LayoutParams(-1, -1);
         ll.setMargins(Theme.dp(60), Theme.dp(40), Theme.dp(60), Theme.dp(40));
         cover.addView(infoLogo, ll);
+        TextView noSignal = Theme.text(c, "Prévia indisponível", Theme.T_CAPTION, Theme.TEXT2, Theme.SEMI);
+        noSignal.setPadding(Theme.dp(12), Theme.dp(6), Theme.dp(12), Theme.dp(6));
+        noSignal.setBackground(Theme.round(0x99000000, 8));
+        noSignal.setVisibility(View.GONE);
+        FrameLayout.LayoutParams nsl = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        nsl.bottomMargin = Theme.dp(14);
+        cover.addView(noSignal, nsl);
         logoBox.addView(cover, new FrameLayout.LayoutParams(-1, -1));
-        preview = new LivePreview(c, video, cover);
+        preview = new LivePreview(c, video, cover, noSignal);
         info.addView(logoBox, new LinearLayout.LayoutParams(-1, Theme.dp(260)));
         // Prévia sempre em 16:9, do tamanho que o painel tiver.
         logoBox.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -144,11 +154,16 @@ public final class LiveScreen implements Screen {
         LinearLayout text = new LinearLayout(c);
         text.setOrientation(LinearLayout.VERTICAL);
         text.setPadding(Theme.dp(18), Theme.dp(12), Theme.dp(18), Theme.dp(12));
+        // O botão Favoritar cresce ao ganhar foco: não pode ser cortado pela linha nem pela margem do painel.
+        text.setClipChildren(false);
+        text.setClipToPadding(false);
         info.addView(text, new LinearLayout.LayoutParams(-1, 0, 1f));
         // Linha do nome: número + nome à esquerda, Favoritar à direita (como os botões de rodapé).
         LinearLayout nameRow = new LinearLayout(c);
         nameRow.setOrientation(LinearLayout.HORIZONTAL);
         nameRow.setGravity(Gravity.CENTER_VERTICAL);
+        nameRow.setClipChildren(false);
+        nameRow.setClipToPadding(false);
         infoNum = Theme.text(c, "", Theme.T_CAPTION, Theme.TEXT3, Theme.SEMI);
         nameRow.addView(infoNum);
         infoName = Theme.text(c, "", Theme.T_HEADLINE + 2, Theme.TEXT, Theme.BOLD);
@@ -175,7 +190,7 @@ public final class LiveScreen implements Screen {
         LinearLayout nowRow = new LinearLayout(c);
         nowRow.setOrientation(LinearLayout.HORIZONTAL);
         nowRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView live = Theme.text(c, "AO VIVO", Theme.T_MICRO, Theme.TEXT, Theme.BOLD);
+        live = Theme.text(c, "AO VIVO", Theme.T_MICRO, Theme.TEXT, Theme.BOLD);
         live.setLetterSpacing(0.08f);
         live.setPadding(Theme.dp(7), Theme.dp(3), Theme.dp(7), Theme.dp(3));
         live.setBackground(Theme.round(Theme.LIVE, 5));
@@ -477,6 +492,11 @@ public final class LiveScreen implements Screen {
                 if (old != null) old.close();
                 chans.setSelection(0);
                 showInfo(0);
+                if (focusAfterLoad) {
+                    focusAfterLoad = false;
+                    if (cu.getCount() > 0) chans.requestFocus();
+                    else chanSearch.requestFocus();
+                }
             });
         });
     }
@@ -512,18 +532,22 @@ public final class LiveScreen implements Screen {
             // Categoria vazia: limpa o painel (nada do canal anterior).
             epgFor = -1;
             preview.select(null);
-            infoName.setText("Nenhum canal aqui");
+            boolean searching = query != null && !query.trim().isEmpty();
+            infoName.setText(searching ? "Nenhum canal encontrado" : "Nenhum canal aqui");
+            live.setVisibility(View.GONE);
             infoNum.setText("");
             infoLogo.setImageDrawable(null);
             infoArt.setBackground(null);
             favBtn.setVisibility(View.INVISIBLE);
-            nowTitle.setText(Db.CAT_FAV.equals(currentCid) ? "Segure OK num canal para favoritá-lo." : "");
+            nowTitle.setText(searching ? "Tente outro nome ou procure em Todos os canais."
+                    : Db.CAT_FAV.equals(currentCid) ? "Segure OK num canal para favoritá-lo." : "");
             nowTime.setText("");
             nextTitle.setText("");
             nowBar.setVisibility(View.INVISIBLE);
             return;
         }
         favBtn.setVisibility(View.VISIBLE);
+        live.setVisibility(View.VISIBLE);
         infoName.setText(m.title);
         markFav(m);
         // Prévia só quando o seletor está na lista de canais (não ao abrir a aba).
@@ -588,9 +612,20 @@ public final class LiveScreen implements Screen {
 
     @Override
     public boolean onVoice(String text) {
+        // Favoritos e Vistos recentemente têm poucos canais: a busca por voz procura em Todos os canais.
+        if (Db.CAT_FAV.equals(currentCid) || Db.CAT_RECENT.equals(currentCid)) {
+            currentCid = Db.CAT_ALL;
+            catAdapter.notifyDataSetChanged();
+            for (int i = 0; i < catAdapter.getCount(); i++) {
+                if (Db.CAT_ALL.equals(catAdapter.cid(i))) {
+                    cats.setSelection(i);
+                    chanSearch.setScope(catAdapter.name(i));
+                }
+            }
+        }
+        focusAfterLoad = true;
         chanSearch.setText(text);
         chanSearch.setSelection(chanSearch.length());
-        chans.requestFocus();
         return true;
     }
 

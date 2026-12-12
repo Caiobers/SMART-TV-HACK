@@ -223,6 +223,17 @@ public final class CatalogScreen implements Screen {
         grid.setOnFocusChangeListener((v, f) -> activate(f ? grid.getSelectedView() : null));
         // ← na 1ª coluna: volta direto para a categoria aberta (sem a ListView escolher pela altura do título).
         grid.setOnKeyListener((v, code, e) -> {
+            // Menu: favoritar (um só OnKeyListener na grade: um segundo substituiria este).
+            if (code == KeyEvent.KEYCODE_MENU) {
+                if (e.getAction() == KeyEvent.ACTION_UP) toggleFav(grid.getSelectedItemPosition());
+                return true;
+            }
+            // → no último título da fileira (ou da lista): fica onde está, sem pular para o microfone ou a barra.
+            if (code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                int cols = Math.max(1, grid.getNumColumns());
+                int pos = grid.getSelectedItemPosition();
+                return pos % cols == cols - 1 || pos == grid.getCount() - 1;
+            }
             if (code != KeyEvent.KEYCODE_DPAD_LEFT || e.getAction() != KeyEvent.ACTION_DOWN) return false;
             int cols = Math.max(1, grid.getNumColumns());
             if (grid.getSelectedItemPosition() % cols != 0) return false;
@@ -243,13 +254,6 @@ public final class CatalogScreen implements Screen {
         grid.setOnItemLongClickListener((p, v, pos, id) -> {
             toggleFav(pos);
             return true;
-        });
-        grid.setOnKeyListener((v, code, e) -> {
-            if (code == KeyEvent.KEYCODE_MENU && e.getAction() == KeyEvent.ACTION_UP) {
-                toggleFav(grid.getSelectedItemPosition());
-                return true;
-            }
-            return code == KeyEvent.KEYCODE_MENU;
         });
     }
 
