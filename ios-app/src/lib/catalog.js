@@ -29,12 +29,18 @@ export async function loadCatalog(api, account, { force = false, onStep } = {}) 
   return cat;
 }
 
-export function indexCatalog(cat, hideAdult, isAdultCat) {
+/** hidden: ocultos da pessoa ({kind, type:'cat'|'item', id}); somem das listas até reexibir em Ajustes. */
+export function indexCatalog(cat, hideAdult, isAdultCat, hidden = []) {
   const blocked = new Set();
+  const hiddenItems = new Set();
   if (hideAdult) {
     for (const k of ['live', 'movie', 'series']) for (const c of cat.cats[k]) if (isAdultCat(c.name)) blocked.add(k + c.id);
   }
-  const ok = (it) => !blocked.has(it.type === 'live' ? 'live' + it.cat : it.type + it.cat);
+  for (const h of hidden) {
+    if (h.type === 'cat') blocked.add(h.kind + h.id);
+    else hiddenItems.add(h.kind + ':' + h.id);
+  }
+  const ok = (it) => !blocked.has(it.type === 'live' ? 'live' + it.cat : it.type + it.cat) && !hiddenItems.has(it.type + ':' + it.id);
   const live = cat.live.filter(ok);
   const movie = cat.movie.filter(ok);
   const series = cat.series.filter(ok);

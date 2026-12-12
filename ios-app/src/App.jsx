@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NavBar, Options, Spinner } from './components/ui.jsx';
 import WebPlayer from './components/WebPlayer.jsx';
+import { nextEpisodeOf, playEpisode, seasonsOf } from './lib/actions.js';
 import { indexCatalog, loadCatalog } from './lib/catalog.js';
 import { NativePlayer, isNativeIOS, unsupportedOnIOS } from './lib/player.js';
 import * as S from './lib/store.js';
@@ -43,7 +44,8 @@ export default function App() {
   // Controle parental: com PIN criado, categorias adultas somem até desbloquear (vale até fechar o app).
   const [unlocked, setUnlocked] = useState(false);
   const locked = !!prefs.pin && !unlocked;
-  const cat = useMemo(() => (rawCat ? indexCatalog(rawCat, locked, isAdultCat) : null), [rawCat, locked]);
+  const hidden = pdata ? pdata.hidden : null;
+  const cat = useMemo(() => (rawCat ? indexCatalog(rawCat, locked, isAdultCat, hidden || []) : null), [rawCat, locked, hidden]);
   const [options, setOptions] = useState(null);
   const [catTarget, setCatTarget] = useState({ movie: null, series: null }); // "Ver todos" do Início
 
@@ -147,6 +149,31 @@ export default function App() {
     });
     say(had ? `${c.name} saiu do Início` : `${c.name} fixada no Início`);
   };
+  const hideKey = (h) => `${h.kind}:${h.type}:${h.id}`;
+  const hide = (h) => {
+    update((d) => {
+      d.hidden = [...d.hidden.filter((x) => hideKey(x) !== hideKey(h)), { kind: h.kind, type: h.type, id: h.id, name: h.name }];
+      if (h.type === 'cat') d.pins = d.pins.filter((p) => !(p.kind === h.kind && p.id === h.id));
+      return d;
+    });
+    say(`${h.name} ocultado. Para mostrar de novo: Ajustes › Ocultos`);
+  };
+  const unhide = (h) =>
+    update((d) => {
+      d.hidden = d.hidden.filter((x) => hideKey(x) !== hideKey(h));
+      return d;
+    });
+  /** Marca/desmarca um episódio como assistido (segurar no episódio, como no Android). */
+  const markWatched = (epId, done, seriesId) => {
+    update((d) => {
+      const k = 'ep:' + epId;
+      d.history[k] = { ...(d.history[k] || { pos: 0, dur: 0 }), done, at: Date.now() };
+      const sh = seriesId && d.history['series:' + seriesId];
+      if (sh && sh.epId === epId) sh.done = done;
+      return d;
+    });
+    say(done ? 'Marcado como assistido' : 'Desmarcado');
+  };
   const forget = (key) =>
     update((d) => {
       delete d.history[key];
@@ -173,6 +200,57 @@ export default function App() {
    * Toca um conteúdo. No iPhone/iPad usa o AVPlayer nativo (mais confiável, com PiP); se ele falhar
    * ou se em Ajustes o player escolhido for "Web", abre o player web (hls.js / mpegts.js).
    */
+  // Próximo episódio automático (Ajustes › Reprodução): no fim do episódio, contagem de 10 s.
+  const [upNext, setUpNext] = useState(null); // {series, ep, left}
+  const ctxRef = useRef(null);
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+  const afterPlay = useCallback(async (meta, r) => {
+    if (!meta || meta.type !== 'series' || !r || !r.ended || !prefsRef.current.autoNext) return;
+    const c = ctxRef.current;
+    try {
+      const ep = nextEpisodeOf(seasonsOf(await c.api.seriesInfo(meta.id)), meta.epId);
+      if (ep) setUpNext({ series: { id: meta.id, name: meta.name, img: meta.img }, ep, left: 10 });
+    } catch {}
+  }, []);
+  useEffect(() => {
+    if (!upNext) return;
+    if (upNext.left <= 0) {
+      setUpNext(null);
+      playEpisode(ctxRef.current, upNext.series, upNext.ep, 0);
+      return;
+    }
+    const t = setTimeout(() => setUpNext((u) => u && { ...u, left: u.left - 1 }), 1000);
+    return () => clearTimeout(t);
+  }, [upNext]);
+
+  // Aviso de vencimento da assinatura: até 7 dias antes (ou vencida), uma vez por dia.
+  useEffect(() => {
+    if (!person || !account || !account.exp) return;
+    const exp = account.exp * 1000;
+    const now = new Date();
+    const today = now.toISOString().slice(0, 10);
+    if (prefs.expWarned === today) return;
+    const d0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const days = Math.floor((exp - d0) / 86400000);
+    if (days > 7) return;
+    setPrefs({ ...prefs, expWarned: today });
+    const date = new Date(exp).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' });
+    const gone = exp < Date.now();
+    setOptions({
+      title: gone
+        ? 'Sua assinatura IPTV venceu'
+        : days <= 0
+          ? 'Sua assinatura IPTV vence hoje'
+          : days === 1
+            ? 'Sua assinatura IPTV vence amanhã'
+            : `Sua assinatura IPTV vence em ${days} dias`,
+      sub: `${gone ? 'Venceu em' : 'Vencimento:'} ${date}. Renove com o seu fornecedor para não perder os canais.`,
+      options: [{ label: 'Entendi', onClick: () => {} }],
+      noCancel: true,
+    });
+  }, [personId]);
+
   const play = useCallback(
     async ({ sources, title, startAt = 0, live = false, meta = null, asked = false }) => {
       // Como no Android: com progresso salvo, pergunta "Retomar 1:02:15" ou "Assistir do começo" antes de tocar.
@@ -197,8 +275,11 @@ export default function App() {
         try {
           sub = await NativePlayer.addListener('progress', (d) => !live && saveProgress(meta, d));
           const nativeSources = sources.filter((u) => !/\.ts(\?|$)/i.test(u));
-          const res = await NativePlayer.play({ url: nativeSources[0] || sources[0], title, startAt, live });
-          if (!live) saveProgress(meta, res);
+          const res = await NativePlayer.play({ url: nativeSources[0] || sources[0], title, startAt, live, idleMin: prefs.idleMin });
+          if (!live) {
+            saveProgress(meta, res);
+            afterPlay(meta, res);
+          }
           return;
         } catch (e) {
           say('Player nativo falhou, tentando o player web…');
@@ -209,7 +290,7 @@ export default function App() {
       // Player web: a promessa só termina quando ele fecha (a prévia da TV ao Vivo espera por isso).
       await new Promise((done) => setPlayer({ sources, title, startAt, live, meta, done }));
     },
-    [prefs.engine, saveProgress, say],
+    [prefs.engine, prefs.idleMin, saveProgress, afterPlay, say],
   );
 
   const ctx = {
@@ -231,8 +312,23 @@ export default function App() {
     toggleFav,
     forget,
     markLive,
+    markWatched,
+    hide,
+    unhide,
+    isHidden: (h) => !!pdata && pdata.hidden.some((x) => hideKey(x) === hideKey(h)),
     isPinned,
     togglePin,
+    /** Item da Minha Lista com a capa melhor (Atualizar capas), em alta. */
+    withArt: (it) => {
+      const a = pdata && pdata.art[S.itemKey(it)];
+      return a && a.img ? { ...it, img: a.img, hq: true } : it;
+    },
+    /** Continuar Assistindo em imagem larga (cena do episódio / fundo do filme) quando existe. */
+    wideOf: (h) => {
+      const a = pdata && pdata.art[h.type + ':' + h.id];
+      const w = h.wide || (a && a.wide);
+      return w ? { ...h, img: w } : h;
+    },
     locked,
     unlocked,
     setUnlocked,
@@ -251,6 +347,7 @@ export default function App() {
     },
     switchPerson: () => setPersonId(''),
   };
+  ctxRef.current = ctx;
 
   if (!account) return <Login onDone={(a) => setAccount(a)} />;
   if (!person) return <Who
@@ -308,8 +405,12 @@ export default function App() {
       {player && (
         <WebPlayer
           {...player}
+          idleMin={prefs.idleMin}
           onClose={(r) => {
-            if (!player.live) saveProgress(player.meta, r);
+            if (!player.live) {
+              saveProgress(player.meta, r);
+              afterPlay(player.meta, r);
+            }
             player.done();
             setPlayer(null);
           }}
@@ -323,6 +424,23 @@ export default function App() {
             if (!chosen && options.onCancel) options.onCancel();
           }}
         />
+      )}
+      {upNext && (
+        <div className="upnext glass-strong">
+          <div className="eyebrow">Próximo episódio em {upNext.left} s</div>
+          <div className="upnext-title">
+            {upNext.series.name} · T{upNext.ep.season}E{upNext.ep.episode}
+            {upNext.ep.title ? <span className="muted"> {upNext.ep.title.replace(upNext.series.name, '').replace(/^[\s\-–:]+/, '')}</span> : null}
+          </div>
+          <div className="row-gap">
+            <button className="pill primary" onClick={() => setUpNext((u) => u && { ...u, left: 0 })}>
+              ▶ Assistir agora
+            </button>
+            <button className="pill" onClick={() => setUpNext(null)}>
+              Cancelar
+            </button>
+          </div>
+        </div>
       )}
       {toast && <div className="toast glass-strong">{toast}</div>}
     </div>

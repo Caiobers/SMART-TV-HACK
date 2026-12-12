@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { sharper } from '../lib/store.js';
 
 // Mesma barra do Android: sem Busca e sem relógio; Ajustes é a engrenagem no canto direito.
 export const TABS = ['Início', 'Minha Lista', 'Filmes', 'Séries', 'TV ao Vivo'];
@@ -15,14 +16,67 @@ export const aurora = (name) => {
 };
 
 /** Imagem com fallback: se a arte falhar, mostra o gradiente com o nome. */
-export function Art({ src, name, className = '', showName = true }) {
+export function Art({ src, name, className = '', showName = true, wide = false, hq = false }) {
+  const big = sharper(src, wide, hq);
+  const [url, setUrl] = useState(big);
   const [bad, setBad] = useState(!src);
-  useEffect(() => setBad(!src), [src]);
+  useEffect(() => {
+    setUrl(big);
+    setBad(!src);
+  }, [src, big]);
+  // Se a versão maior do TMDB falhar, volta para a original antes de desistir.
+  const fail = () => (url !== src ? setUrl(src) : setBad(true));
   return (
     <div className={'art ' + className} style={bad ? { background: aurora(name) } : undefined}>
-      {!bad && <img src={src} alt="" loading="lazy" decoding="async" onError={() => setBad(true)} />}
+      {!bad && <img src={url} alt="" loading="lazy" decoding="async" onError={fail} />}
       {bad && showName && <span className="art-name">{name}</span>}
     </div>
+  );
+}
+
+/**
+ * Segurar o dedo (ou clique direito no PC) = "segurar OK" do Android.
+ * Devolve os handlers e wrap(fn), que ignora o toque que terminou num segurar.
+ */
+export function useLongPress(onLong, ms = 550) {
+  const t = useRef(0);
+  const fired = useRef(false);
+  const end = () => clearTimeout(t.current);
+  return {
+    handlers: {
+      onTouchStart: () => {
+        fired.current = false;
+        t.current = setTimeout(() => {
+          fired.current = true;
+          onLong();
+        }, ms);
+      },
+      onTouchEnd: end,
+      onTouchMove: end,
+      onContextMenu: (e) => {
+        e.preventDefault();
+        fired.current = true;
+        onLong();
+        setTimeout(() => (fired.current = false), 400);
+      },
+    },
+    wrap: (fn) => (...a) => {
+      if (fired.current) {
+        fired.current = false;
+        return;
+      }
+      fn(...a);
+    },
+  };
+}
+
+/** Botão com "segurar" (abre o menu da categoria/canal). */
+export function Hold({ onLong, onClick, children, ...rest }) {
+  const lp = useLongPress(onLong);
+  return (
+    <button {...rest} onClick={lp.wrap(onClick)} {...lp.handlers}>
+      {children}
+    </button>
   );
 }
 
@@ -52,7 +106,7 @@ export function Card({ item, shape = 'poster', onClick, progress, badge, sub, on
         }
       }}
     >
-      <Art src={item.img} name={item.name} className={shape === 'square' ? 'contain' : ''} showName={shape !== 'wide'} />
+      <Art src={item.img} name={item.name} className={shape === 'square' ? 'contain' : ''} showName={shape !== 'wide'} wide={shape === 'wide'} hq={!!item.hq} />
       {badge && <span className="badge">{badge}</span>}
       {shape === 'wide' && (
         <div className="wide-foot">
@@ -138,11 +192,12 @@ export function ChannelCard({ ch, onClick, onLongPress }) {
 }
 
 /** Lista de opções (o "segurar OK" do Android). options: [{label, danger, onClick}] */
-export function Options({ title, options, onClose }) {
+export function Options({ title, sub, options, onClose, noCancel }) {
   return (
     <div className="sheet-bg" onClick={() => onClose()}>
       <div className="sheet glass-strong options" onClick={(e) => e.stopPropagation()}>
         <h2>{title}</h2>
+        {sub && <p className="muted small opt-sub">{sub}</p>}
         {options.map((o) => (
           <button
             key={o.label}
@@ -155,9 +210,11 @@ export function Options({ title, options, onClose }) {
             {o.label}
           </button>
         ))}
-        <button className="opt cancel" onClick={() => onClose()}>
-          Cancelar
-        </button>
+        {!noCancel && (
+          <button className="opt cancel" onClick={() => onClose()}>
+            Cancelar
+          </button>
+        )}
       </div>
     </div>
   );

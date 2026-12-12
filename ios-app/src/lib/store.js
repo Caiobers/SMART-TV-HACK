@@ -35,21 +35,47 @@ export function newPerson(people, name) {
 }
 export const setPeople = (p) => write('people', p);
 
-const PREF_DEFAULTS = { engine: 'native', liveFormat: 'm3u8', pin: '', lastPerson: '' };
+// autoNext: próximo episódio sozinho (10 s); seenPct: % que marca "Já assistido" (0 = só no fim);
+// idleMin: minutos pausado até "Tem alguém assistindo?" (0 = desligado); expWarned: dia do último aviso de vencimento.
+const PREF_DEFAULTS = { engine: 'native', liveFormat: 'm3u8', pin: '', lastPerson: '', autoNext: true, seenPct: 91, idleMin: 15, expWarned: '' };
 export const getPrefs = () => ({ ...PREF_DEFAULTS, ...read('prefs', {}) });
-export const setPrefs = (p) => write('prefs', p);
+let seenPct = getPrefs().seenPct;
+export const setPrefs = (p) => {
+  seenPct = p.seenPct;
+  write('prefs', p);
+};
 
 // pins: categorias fixadas no Início [{kind:'movie'|'series'|'live', id, name}]
-const blank = () => ({ myList: [], history: {}, ratings: {}, favs: [], pins: [] });
+// hidden: ocultos [{kind:'movie'|'series'|'live', type:'cat'|'item', id, name}]
+// art: capas melhores da Minha Lista { 'movie:1': {img, wide, at} }
+const blank = () => ({ myList: [], history: {}, ratings: {}, favs: [], pins: [], hidden: [], art: {} });
 export const getPersonData = (id) => ({ ...blank(), ...read('p.' + id, {}) });
 export const setPersonData = (id, d) => write('p.' + id, d);
 
 export const itemKey = (it) => `${it.type}:${it.id}`;
 
-/** Considera assistido quando passa de 92% (ou faltam menos de 3 min). */
+/**
+ * "Já assistido" como no Android: marcado à mão (done), ou passou da % escolhida em Ajustes
+ * (padrão 91%), ou está nos últimos 90 s.
+ */
 export function isFinished(h) {
-  if (!h || !h.dur) return false;
-  return h.pos / h.dur > 0.92 || h.dur - h.pos < 180;
+  if (!h) return false;
+  if (h.done != null) return !!h.done;
+  if (!h.dur) return false;
+  return (seenPct > 0 && (h.pos / h.dur) * 100 >= seenPct) || h.dur - h.pos < 90;
+}
+
+/** Capa do TMDB num tamanho melhor (as listas costumam mandar w185/w300). */
+export function sharper(url, wide = false, hq = false) {
+  if (!url) return url;
+  const m = url.match(/image\.tmdb\.org\/t\/p\/([^/]+)\//);
+  if (!m) return url;
+  const pick = hq ? 'original' : wide ? 'w780' : 'w500';
+  const cur = m[1];
+  if (cur === 'original') return url;
+  const cw = parseInt(cur.slice(1), 10);
+  if (!hq && cw >= parseInt(pick.slice(1), 10)) return url;
+  return url.replace('/t/p/' + cur + '/', '/t/p/' + pick + '/');
 }
 
 export function fmtLeft(h) {

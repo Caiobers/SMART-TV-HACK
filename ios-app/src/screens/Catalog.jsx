@@ -1,5 +1,5 @@
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { Card, Grid, LupaField, SearchField, matchWords } from '../components/ui.jsx';
+import { Card, Grid, Hold, LupaField, SearchField, matchWords } from '../components/ui.jsx';
 import { byRecent } from '../lib/actions.js';
 
 const ALL = '__all';
@@ -32,7 +32,7 @@ export default function Catalog({ ctx, kind, target }) {
 
   const base = useMemo(() => {
     if (sel === ALL) return [...all].sort(byRecent);
-    if (sel === MINE) return pdata.myList.map((k) => cat.byKey.get(k)).filter((x) => x && x.type === kind);
+    if (sel === MINE) return pdata.myList.map((k) => cat.byKey.get(k)).filter((x) => x && x.type === kind).map(ctx.withArt);
     return all.filter((x) => x.cat === sel);
   }, [all, sel, pdata.myList]);
   const items = useMemo(() => (dtq.trim() ? base.filter((x) => matchWords(x.name, dtq)) : base), [base, dtq]);
@@ -48,6 +48,14 @@ export default function Catalog({ ctx, kind, target }) {
   const pinMenu = (c) =>
     ctx.ask(c.name, [
       { label: ctx.isPinned({ kind, id: c.id }) ? 'Tirar do Início' : 'Fixar no Início', onClick: () => ctx.togglePin({ kind, id: c.id, name: c.name }) },
+      {
+        label: 'Ocultar categoria',
+        danger: true,
+        onClick: () => {
+          ctx.hide({ kind, type: 'cat', id: c.id, name: c.name });
+          if (sel === c.id) pick(ALL);
+        },
+      },
     ]);
 
   return (
@@ -66,18 +74,10 @@ export default function Catalog({ ctx, kind, target }) {
             </>
           )}
           {cats.map((c) => (
-            <button
-              key={c.id}
-              className={'cat' + (sel === c.id ? ' on' : '')}
-              onClick={() => pick(c.id)}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                pinMenu(c);
-              }}
-            >
+            <Hold key={c.id} className={'cat' + (sel === c.id ? ' on' : '')} onClick={() => pick(c.id)} onLong={() => pinMenu(c)}>
               {ctx.isPinned({ kind, id: c.id }) ? '★ ' : ''}
               {c.name}
-            </button>
+            </Hold>
           ))}
         </div>
       </aside>

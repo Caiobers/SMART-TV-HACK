@@ -48,6 +48,13 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
     private var statusObserver: NSKeyValueObservation?
     private var inPip = false
     private var didSeek = false
+    private var ended = false
+    private var endObserver: NSObjectProtocol?
+    private var rateObserver: NSKeyValueObservation?
+    private var idleMinutes = 0
+    private var idleTimer: Timer?
+    private var idleCloseTimer: Timer?
+    private weak var idleAlert: UIAlertController?
 
     @objc func play(_ call: CAPPluginCall) {
         guard let raw = call.getString("url"), let url = URL(string: raw) else {
@@ -57,6 +64,7 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
         let startAt = call.getDouble("startAt") ?? 0
         let title = call.getString("title") ?? ""
         let live = call.getBool("live") ?? false
+        let idleMin = call.getInt("idleMin") ?? 0
 
         DispatchQueue.main.async {
             self.finish(error: nil)
@@ -78,6 +86,23 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
             self.player = player
             self.pendingCall = call
             self.didSeek = startAt < 2 || live
+            self.ended = false
+            self.idleMinutes = idleMin
+
+            // Fim do vídeo: fecha sozinho e avisa o JS (ended) para oferecer o próximo episódio.
+            if !live {
+                self.endObserver = NotificationCenter.default.addObserver(
+                    forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main
+                ) { [weak self] _ in
+                    guard let self = self else { return }
+                    self.ended = true
+                    self.finish(error: nil)
+                }
+            }
+            // "Tem alguém assistindo?": pausado por idleMin minutos, pergunta; sem resposta em 5 min, fecha.
+            self.rateObserver = player.observe(\.timeControlStatus, options: [.new]) { [weak self] p, _ in
+                DispatchQueue.main.async { self?.idleChanged(paused: p.timeControlStatus == .paused) }
+            }
 
             self.statusObserver = item.observe(\.status, options: [.new]) { [weak self] it, _ in
                 DispatchQueue.main.async {
@@ -125,13 +150,60 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
     }
 
     private func state() -> [String: Any] {
-        guard let p = player, let item = p.currentItem else { return ["position": 0, "duration": 0] }
+        guard let p = player, let item = p.currentItem else { return ["position": 0, "duration": 0, "ended": ended] }
         let pos = CMTimeGetSeconds(p.currentTime())
         let dur = CMTimeGetSeconds(item.duration)
         return [
             "position": pos.isFinite ? pos : 0,
-            "duration": dur.isFinite ? dur : 0
+            "duration": dur.isFinite ? dur : 0,
+            "ended": ended
         ]
+    }
+
+    private func stopIdle() {
+        idleTimer?.invalidate()
+        idleTimer = nil
+        idleCloseTimer?.invalidate()
+        idleCloseTimer = nil
+        if let a = idleAlert, a.presentingViewController != nil { a.dismiss(animated: true) }
+        idleAlert = nil
+    }
+
+    private func idleChanged(paused: Bool) {
+        guard idleMinutes > 0, pendingCall != nil else { return }
+        if !paused {
+            stopIdle()
+            return
+        }
+        if idleTimer != nil || idleAlert != nil { return }
+        idleTimer = Timer.scheduledTimer(withTimeInterval: TimeInterval(idleMinutes * 60), repeats: false) { [weak self] _ in
+            self?.askIdle()
+        }
+    }
+
+    private func askIdle() {
+        idleTimer = nil
+        guard let vc = controller, vc.presentingViewController != nil, !inPip else { return }
+        let alert = UIAlertController(
+            title: "Tem alguém assistindo?",
+            message: "Sem resposta em 5 minutos, o vídeo fecha.",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "Continuar assistindo", style: .default) { [weak self] _ in
+            self?.idleCloseTimer?.invalidate()
+            self?.idleCloseTimer = nil
+            self?.idleAlert = nil
+            self?.player?.play()
+        })
+        alert.addAction(UIAlertAction(title: "Fechar", style: .cancel) { [weak self] _ in
+            self?.idleAlert = nil
+            self?.finish(error: nil)
+        })
+        idleAlert = alert
+        vc.present(alert, animated: true)
+        idleCloseTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: false) { [weak self] _ in
+            self?.finish(error: nil)
+        }
     }
 
     /// Fecha tudo e responde a chamada pendente (com o progresso ou com o erro).
@@ -143,12 +215,22 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
         timeObserver = nil
         statusObserver?.invalidate()
         statusObserver = nil
+        rateObserver?.invalidate()
+        rateObserver = nil
+        if let o = endObserver { NotificationCenter.default.removeObserver(o) }
+        endObserver = nil
+        idleTimer?.invalidate()
+        idleTimer = nil
+        idleCloseTimer?.invalidate()
+        idleCloseTimer = nil
+        idleAlert = nil
         player?.pause()
         player = nil
         inPip = false
         if let vc = controller {
             vc.onClose = nil
-            if vc.presentingViewController != nil { vc.dismiss(animated: true) }
+            // Dispensa pelo VC que apresentou: fecha também o alerta "Tem alguém assistindo?" se estiver aberto.
+            if let host = vc.presentingViewController { host.dismiss(animated: true) }
         }
         controller = nil
         if let error = error {

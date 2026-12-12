@@ -11,7 +11,7 @@ import { kindOf } from '../lib/player.js';
  *  - arquivo (mp4/mov/m4v): <video src> direto.
  * Se nada tocar, mostra o motivo na tela.
  */
-export default function WebPlayer({ sources, title, startAt = 0, live, onClose }) {
+export default function WebPlayer({ sources, title, startAt = 0, live, onClose, idleMin = 0 }) {
   const video = useRef(null);
   const engine = useRef(null);
   const [idx, setIdx] = useState(0);
@@ -31,6 +31,34 @@ export default function WebPlayer({ sources, title, startAt = 0, live, onClose }
     poke();
     return () => clearTimeout(barT.current);
   }, []);
+
+  // "Tem alguém assistindo?": pausado por idleMin minutos pergunta; sem resposta em 5 min, fecha.
+  const [idle, setIdle] = useState(false);
+  useEffect(() => {
+    const v = video.current;
+    if (!v || !idleMin) return;
+    let t = 0;
+    const arm = () => {
+      clearTimeout(t);
+      t = setTimeout(() => setIdle(true), idleMin * 60000);
+    };
+    const disarm = () => {
+      clearTimeout(t);
+      setIdle(false);
+    };
+    v.addEventListener('pause', arm);
+    v.addEventListener('play', disarm);
+    return () => {
+      clearTimeout(t);
+      v.removeEventListener('pause', arm);
+      v.removeEventListener('play', disarm);
+    };
+  }, [idleMin]);
+  useEffect(() => {
+    if (!idle) return;
+    const t = setTimeout(() => close(), 5 * 60000);
+    return () => clearTimeout(t);
+  }, [idle]);
 
   useEffect(() => {
     const v = video.current;
@@ -60,6 +88,8 @@ export default function WebPlayer({ sources, title, startAt = 0, live, onClose }
 
     const onErr = () => next('O vídeo não abriu (formato ou servidor).');
     const onPlaying = () => setLoading(false);
+    const onEnded = () => !live && close(true);
+    v.addEventListener('ended', onEnded);
     const onMeta = () => {
       if (startAt > 5 && !live && Number.isFinite(v.duration)) v.currentTime = startAt;
     };
@@ -116,16 +146,20 @@ export default function WebPlayer({ sources, title, startAt = 0, live, onClose }
       v.removeEventListener('error', onErr);
       v.removeEventListener('playing', onPlaying);
       v.removeEventListener('loadedmetadata', onMeta);
+      v.removeEventListener('ended', onEnded);
       destroy();
     };
   }, [idx, attempt, sources, live, startAt]);
 
-  const close = () => {
+  const closed = useRef(false);
+  function close(ended = false) {
+    if (closed.current) return;
+    closed.current = true;
     const v = video.current;
     const pos = v ? v.currentTime || 0 : 0;
     const dur = v && Number.isFinite(v.duration) ? v.duration : 0;
-    onClose({ position: pos, duration: dur });
-  };
+    onClose({ position: pos, duration: dur, ended: ended === true });
+  }
 
   const pip = async () => {
     const v = video.current;
@@ -141,7 +175,7 @@ export default function WebPlayer({ sources, title, startAt = 0, live, onClose }
     <div className="player" onPointerDown={poke}>
       <video ref={video} playsInline autoPlay controls x-webkit-airplay="allow" />
       <div className={'player-top' + (bar || error ? '' : ' hidden')}>
-        <button className="pill" onClick={close}>
+        <button className="pill" onClick={() => close()}>
           ✕ Fechar
         </button>
         <div className="player-title">
@@ -152,6 +186,23 @@ export default function WebPlayer({ sources, title, startAt = 0, live, onClose }
           PiP
         </button>
       </div>
+      {idle && (
+        <div className="player-msg idle">
+          <h2>Tem alguém assistindo?</h2>
+          <p className="muted small">Sem resposta em 5 minutos, o vídeo fecha.</p>
+          <div className="row-gap">
+            <button className="pill primary" onClick={() => {
+                setIdle(false);
+                video.current && video.current.play().catch(() => {});
+              }}>
+              Continuar assistindo
+            </button>
+            <button className="pill" onClick={() => close()}>
+              Fechar
+            </button>
+          </div>
+        </div>
+      )}
       {loading && !error && <div className="player-msg">Carregando… {mode && <small>({mode})</small>}</div>}
       {error && (
         <div className="player-msg err">
