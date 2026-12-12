@@ -95,7 +95,7 @@ public final class CatSearch extends GlassField {
     }
 
     /** Coluna de vidro com o campo em cima e a lista embaixo. */
-    public static LinearLayout column(Context c, GlassField field, View list) {
+    public static LinearLayout column(Context c, View field, View list) {
         LinearLayout col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setBackground(Theme.glass(0x8C16161B, Theme.RIM, Theme.R_PANEL));

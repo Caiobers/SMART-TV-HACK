@@ -613,7 +613,8 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_SEARCH) {
+        // Botão de busca ou de microfone do controle (quando a TV entrega a tecla ao app).
+        if (keyCode == KeyEvent.KEYCODE_SEARCH || keyCode == KeyEvent.KEYCODE_VOICE_ASSIST) {
             voiceSearch();
             return true;
         }

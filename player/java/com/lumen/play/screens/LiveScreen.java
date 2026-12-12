@@ -96,7 +96,15 @@ public final class LiveScreen implements Screen {
             loadChannels();
         });
         chanSearch.setScope("Favoritos");
-        View chanCol = CatSearch.column(c, chanSearch, chans);
+        // Busca de canais com o microfone na ponta: a lupa recolhida fica à esquerda, o microfone à direita.
+        FrameLayout chanHead = new FrameLayout(c);
+        chanHead.setClipChildren(false);
+        FrameLayout.LayoutParams csl = new FrameLayout.LayoutParams(-1, -2, Gravity.START | Gravity.CENTER_VERTICAL);
+        csl.rightMargin = Theme.dp(44);
+        chanHead.addView(chanSearch, csl);
+        chanHead.addView(com.lumen.play.design.MicButton.create(c, () -> host.voiceSearch()),
+                new FrameLayout.LayoutParams(Theme.dp(36), Theme.dp(36), Gravity.END | Gravity.CENTER_VERTICAL));
+        View chanCol = CatSearch.column(c, chanHead, chans);
         // painel do canal: prévia grande de ponta a ponta no topo, dados do canal embaixo
         LinearLayout info = new LinearLayout(c);
         info.setOrientation(LinearLayout.VERTICAL);
