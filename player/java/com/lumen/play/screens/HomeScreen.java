@@ -34,7 +34,7 @@ import java.util.List;
 /**
  * Tela Inicial estilo Apple TV:
  * - Top Shelf: arte em tela cheia, destaque ocupando ~70% da altura, título, selos, sinopse e botões de vidro.
- *   Troca sozinho a cada 8 s; ← no "Assistir" volta, → no "Minha Lista" avança.
+ *   Troca sozinho a cada 8 s; OK abre o título; ← no primeiro botão volta, → no "Minha Lista" avança.
  * - Fileiras: Continuar Assistindo (16:9 + progresso), Canais Favoritos (logotipos), Adicionados Recentemente
  *   e Séries em Alta (pôsteres 2:3).
  * - Ao descer, a página rola com ease-out, a arte escurece com parallax e a barra de abas some.
@@ -147,7 +147,7 @@ public final class HomeScreen implements Screen {
         LinearLayout buttons = new LinearLayout(c);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
         buttons.setClipChildren(false);
-        play = new GlassButton(c, "▶ Assistir");
+        play = new GlassButton(c, "Ver título");
         list = new GlassButton(c, "+ Minha Lista");
         buttons.addView(play);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
@@ -171,9 +171,10 @@ public final class HomeScreen implements Screen {
                 host.hint("Exemplo: cadastre sua lista em Ajustes para assistir.");
                 return;
             }
+            // OK no destaque abre a página do título (lá ficam Assistir e Minha Lista).
             Media fm = featured.get(heroIndex);
             if (fm.kind == Media.SERIES) host.openSeries(fm);
-            else host.playVod(fm);
+            else host.openMovie(fm);
         });
         list.setOnClickListener(v -> {
             if (featured.isEmpty()) return;
@@ -592,10 +593,10 @@ public final class HomeScreen implements Screen {
     private void bindInfo(Media m) {
         boolean mine = real && myList.contains(m.skey);
         eyebrow.setText(!real ? "EXEMPLO · CADASTRE SUA LISTA EM AJUSTES"
-                : mine ? "DA SUA MINHA LISTA"
+                : mine ? "DE MINHA LISTA"
                 : m.kind == Media.SERIES ? "SÉRIE EM DESTAQUE" : "ADICIONADO RECENTEMENTE");
         list.setText(mine ? "✓ Na Minha Lista" : "+ Minha Lista");
-        play.setText(m.kind == Media.SERIES ? "▶ Ver episódios" : "▶ Assistir");
+        play.setText(m.kind == Media.SERIES ? "Ver episódios" : "Ver título");
         title.setText(m.title);
         synopsis.setText(m.synopsis == null ? "" : m.synopsis);
         if (real && m.rating != null && m.badges.length == 0) m.badges = new String[] {"★ " + m.rating};

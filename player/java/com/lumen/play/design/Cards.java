@@ -100,11 +100,14 @@ public final class Cards {
 
         if (m.progress > 0) {
             card.addView(progress(c, m.progress, 3), progressLp(14, 9));
-            TextView left = Theme.text(c, "faltam " + duration(m.remainingMin), Theme.T_MICRO, Theme.TEXT2, Theme.MED);
+            TextView left = Theme.text(c, "Restam " + duration(m.remainingMin), Theme.T_MICRO, Theme.TEXT2, Theme.MED);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
             lp.setMargins(0, Theme.dp(10), Theme.dp(10), 0);
-            left.setPadding(Theme.dp(8), Theme.dp(4), Theme.dp(8), Theme.dp(4));
-            left.setBackground(Theme.glass(0x99101014, Theme.RIM, Theme.R_PILL));
+            // Discreto: texto menor e vidro bem leve, sem competir com a capa.
+            left.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, Theme.T_MICRO - 0.5f);
+            left.setAlpha(0.85f);
+            left.setPadding(Theme.dp(7), Theme.dp(3), Theme.dp(7), Theme.dp(3));
+            left.setBackground(Theme.glass(0x66101014, 0x14FFFFFF, Theme.R_PILL));
             card.addView(left, lp);
         }
         card.setContentDescription(m.title);
