@@ -255,6 +255,24 @@ export default function App() {
     });
   }, [personId]);
 
+  /** Lista de endereços para um filme/episódio: IP do servidor final, endereço final e o original. */
+  const resolveVod = async (u) => {
+    try {
+      const c = await NativePlayer.check({ url: u, ua: 'vlc' });
+      if (!c || !c.ok || !c.final) return [u];
+      const out = [];
+      const x = new URL(c.final);
+      if (c.ip && x.hostname !== c.ip && !/^[\d.]+$/.test(x.hostname)) {
+        x.hostname = c.ip.includes(':') ? `[${c.ip}]` : c.ip;
+        out.push(x.toString());
+      }
+      out.push(c.final, u);
+      return [...new Set(out)];
+    } catch {
+      return [u];
+    }
+  };
+
   const play = useCallback(
     async ({ sources, title, startAt = 0, live = false, meta = null, asked = false }) => {
       // Como no Android: com progresso salvo, pergunta "Retomar 1:02:15" ou "Assistir do começo" antes de tocar.
@@ -291,9 +309,16 @@ export default function App() {
       };
       let vlcError = null;
       if (prefs.engine === 'native' && isNativeIOS()) {
+        let vodUrls = null;
         if (!live) {
-          const r = await vlc(sources[0], false);
-          if (r.ok) return;
+          // O provedor redireciona filmes para outro servidor, às vezes com um nome que o player não
+          // consegue resolver (erro -1003). Segue o redirecionamento aqui e tenta pelo IP desse servidor.
+          vodUrls = await resolveVod(sources[0]);
+          let r = { ok: false, error: '' };
+          for (const u of vodUrls.slice(0, 2)) {
+            r = await vlc(u, false);
+            if (r.ok) return;
+          }
           vlcError = r.error;
           if (unsupportedOnIOS(sources[0])) {
             const go = await dialog.confirm('O vídeo não abriu', {
@@ -307,7 +332,7 @@ export default function App() {
           say('Tentando o player da Apple…');
         }
         const nativeSources = sources.filter((u) => !/\.ts(\?|$)/i.test(u));
-        const url = nativeSources[0] || sources[0];
+        const url = (vodUrls && vodUrls[0]) || nativeSources[0] || sources[0];
         // Filmes/episódios: alguns servidores só entregam o arquivo para certos "players" (User-Agent).
         // Usa o que funcionou da última vez e, se falhar, descobre outro sem abrir o player.
         let ua = live ? 'vlc' : prefsRef.current.vodUa || 'vlc';

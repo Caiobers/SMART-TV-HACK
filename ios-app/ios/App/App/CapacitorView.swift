@@ -402,16 +402,25 @@ final class HeaderProbe: NSObject, URLSessionDataDelegate {
         d(r)
     }
 
+    private var pending: [String: Any]?
+
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
         let h = response as? HTTPURLResponse
-        finish([
+        // Guarda e cancela; responde em didComplete, depois das métricas (IP do servidor final).
+        pending = [
             "ok": (h?.statusCode ?? 0) < 400,
             "status": h?.statusCode ?? 0,
             "type": response.mimeType ?? "",
             "final": response.url?.absoluteString ?? ""
-        ])
+        ]
         completionHandler(.cancel)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        if let ip = metrics.transactionMetrics.last(where: { $0.remoteAddress != nil })?.remoteAddress {
+            pending?["ip"] = ip
+        }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -421,6 +430,10 @@ final class HeaderProbe: NSObject, URLSessionDataDelegate {
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let r = pending {
+            finish(r)
+            return
+        }
         if let e = error as NSError? {
             var r: [String: Any] = ["ok": false, "error": "\(e.localizedDescription) [\(e.domain) \(e.code)]"]
             if let last = redirects.last { r["final"] = last }

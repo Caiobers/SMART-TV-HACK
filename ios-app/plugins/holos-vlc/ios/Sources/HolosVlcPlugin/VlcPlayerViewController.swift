@@ -24,6 +24,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
     private let player = VLCMediaPlayer()
     private var media: VLCMedia?
     private let videoView = UIView()
+    private let catcher = UIView()
     private let controls = UIView()
     private let spinner = UIActivityIndicatorView(style: .large)
 
@@ -77,8 +78,16 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
 
         videoView.translatesAutoresizingMaskIntoConstraints = false
         videoView.backgroundColor = .black
+        videoView.isUserInteractionEnabled = false
         view.addSubview(videoView)
         GlassKit.pin(videoView, to: view)
+
+        // Camada transparente sobre o vídeo que recebe os toques (a saída de vídeo do VLC não deve
+        // ficar com eles: antes os controles sumiam e não voltavam mais).
+        catcher.translatesAutoresizingMaskIntoConstraints = false
+        catcher.backgroundColor = UIColor(white: 0, alpha: 0.001)
+        view.addSubview(catcher)
+        GlassKit.pin(catcher, to: view)
 
         spinner.translatesAutoresizingMaskIntoConstraints = false
         spinner.color = .white
@@ -393,20 +402,23 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
 
     private func buildGestures() {
         let single = UITapGestureRecognizer(target: self, action: #selector(tapped))
-        single.delegate = self
         let double = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:)))
         double.numberOfTapsRequired = 2
-        double.delegate = self
         single.require(toFail: double)
-        view.addGestureRecognizer(single)
-        view.addGestureRecognizer(double)
+        let down = UISwipeGestureRecognizer(target: self, action: #selector(closeTapped))
+        down.direction = .down
+        [single, double, down].forEach { catcher.addGestureRecognizer($0) }
+        // Toque em área vazia com os controles à mostra também esconde.
+        let hideTap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        hideTap.delegate = self
+        controls.addGestureRecognizer(hideTap)
     }
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         var v = touch.view
         while let cur = v {
             if cur is UIControl || cur is UIVisualEffectView || cur is AVRoutePickerView { return false }
-            if cur === view { break }
+            if cur === controls { break }
             v = cur.superview
         }
         return true
@@ -496,7 +508,7 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
     private func keepControls() {
         hideWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self = self, self.player.isPlaying, !self.scrubbing else { return }
+            guard let self = self, self.player.isPlaying, self.everPlayed, !self.scrubbing else { return }
             self.hideControls()
         }
         hideWork = work
@@ -560,8 +572,8 @@ final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelega
             break
         }
 
-        if !everPlayed && Date().timeIntervalSince(openedAt) > 40 {
-            close(error: "Tempo esgotado: o vídeo não começou em 40 s.")
+        if !everPlayed && Date().timeIntervalSince(openedAt) > 30 {
+            close(error: "Tempo esgotado: o vídeo não começou em 30 s.")
             return
         }
 
