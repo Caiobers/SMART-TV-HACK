@@ -80,7 +80,7 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             build | tee xcodebuild.log | grep -E '^(\*\*|error:|.*error:|warning: .*CapacitorView)' || true
-          test -d build/Build/Products/Release-iphoneos/App.app || { tail -80 xcodebuild.log; exit 1; }
+          if grep -q 'BUILD FAILED' xcodebuild.log || [ ! -f build/Build/Products/Release-iphoneos/App.app/App ]; then tail -80 xcodebuild.log; exit 1; fi
 
       - name: Empacotar Payload/ como ${{ matrix.ipa }}.ipa
         run: |

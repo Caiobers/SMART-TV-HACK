@@ -111,8 +111,6 @@ public class NativePlayerPlugin: CAPPlugin, CAPBridgedPlugin, AVPlayerViewContro
         }
         return AVURLAsset(url: url, options: opts)
     }
-        return AVURLAsset(url: url, options: opts)
-    }
 
     /// Duração de um vídeo sem tocar (para mostrar o tempo dos episódios). Resolve { duration } em segundos.
     @objc func probe(_ call: CAPPluginCall) {
