@@ -225,7 +225,7 @@ public final class CatalogScreen implements Screen {
         grid.setOnKeyListener((v, code, e) -> {
             // Menu: favoritar (um só OnKeyListener na grade: um segundo substituiria este).
             if (code == KeyEvent.KEYCODE_MENU) {
-                if (e.getAction() == KeyEvent.ACTION_UP) toggleFav(grid.getSelectedItemPosition());
+                if (e.getAction() == KeyEvent.ACTION_UP) listMenu(grid.getSelectedItemPosition());
                 return true;
             }
             // → no último título da fileira (ou da lista): fica onde está, sem pular para o microfone ou a barra.
@@ -252,9 +252,18 @@ public final class CatalogScreen implements Screen {
         });
         grid.setOnItemClickListener((p, v, pos, id) -> open(pos));
         grid.setOnItemLongClickListener((p, v, pos, id) -> {
-            toggleFav(pos);
+            listMenu(pos);
             return true;
         });
+    }
+
+    /** Segurar OK (ou Menu) num título: pergunta se adiciona ou tira da Minha Lista. */
+    private void listMenu(int pos) {
+        Media m = at(pos);
+        if (m == null) return;
+        boolean fav = favs.contains(m.skey);
+        String q = fav ? "Deseja remover " + m.title + " da Minha Lista?" : "Deseja adicionar " + m.title + " à Minha Lista?";
+        host.openPopup(new ConfirmScreen(c, host, q, fav ? "Remover" : "Adicionar", () -> toggleFav(pos)));
     }
 
     private void activate(View cell) {

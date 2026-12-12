@@ -34,7 +34,7 @@ import java.util.List;
 /**
  * Tela Inicial estilo Apple TV:
  * - Top Shelf: arte em tela cheia, destaque ocupando ~70% da altura, título, selos, sinopse e botões de vidro.
- *   Troca sozinho a cada 8 s; ← no "Assistir" volta, → no "Minha Lista" avança.
+ *   Troca sozinho a cada 8 s; OK abre o título; ← no primeiro botão volta, → no "Minha Lista" avança.
  * - Fileiras: Continuar Assistindo (16:9 + progresso), Canais Favoritos (logotipos), Adicionados Recentemente
  *   e Séries em Alta (pôsteres 2:3).
  * - Ao descer, a página rola com ease-out, a arte escurece com parallax e a barra de abas some.
@@ -147,7 +147,7 @@ public final class HomeScreen implements Screen {
         LinearLayout buttons = new LinearLayout(c);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
         buttons.setClipChildren(false);
-        play = new GlassButton(c, "▶ Assistir");
+        play = new GlassButton(c, "Ver título");
         list = new GlassButton(c, "+ Minha Lista");
         buttons.addView(play);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
@@ -171,9 +171,10 @@ public final class HomeScreen implements Screen {
                 host.hint("Exemplo: cadastre sua lista em Ajustes para assistir.");
                 return;
             }
+            // OK no destaque abre a página do título (lá ficam Assistir e Minha Lista).
             Media fm = featured.get(heroIndex);
             if (fm.kind == Media.SERIES) host.openSeries(fm);
-            else host.playVod(fm);
+            else host.openMovie(fm);
         });
         list.setOnClickListener(v -> {
             if (featured.isEmpty()) return;
@@ -272,26 +273,35 @@ public final class HomeScreen implements Screen {
                 myList.clear();
                 myList.addAll(mine);
                 real = !(cw.isEmpty() && fchans.isEmpty() && others.isEmpty() && recent.isEmpty() && ser.isEmpty());
+                // Ordem e fileiras escondidas: Ajustes › Início (por pessoa).
                 order.clear();
-                java.util.Collections.addAll(order, "cw", "myser", "myvod", "vod", "ser");
-                order.addAll(catItems.keySet());
-                java.util.Collections.addAll(order, "addcat", "other", "ch");
+                java.util.Set<String> hid = com.lumen.play.data.HomeLayout.hidden(c);
+                for (String k : com.lumen.play.data.HomeLayout.order(c)) {
+                    if (k.equals("cats")) {
+                        order.addAll(catItems.keySet());
+                        order.add("addcat");
+                    } else {
+                        order.add(k);
+                    }
+                }
+                final java.util.List<Media> none = new ArrayList<>();
                 for (String k : new ArrayList<>(shelves.keySet())) {
                     if (k.startsWith("cat:") && !catItems.containsKey(k)) setShelf(k, "", new ArrayList<>(), 0, null);
                 }
-                setShelf("cw", "Continuar Assistindo", cw, 0, null);
-                setShelf("myser", "Minhas Séries", mySer.isEmpty() ? EMPTY_SER : mySer, mySer.isEmpty() ? 6 : 4, null);
-                setShelf("myvod", "Meus Filmes", myVod.isEmpty() ? EMPTY_VOD : myVod, myVod.isEmpty() ? 7 : 3, null);
-                setShelf("vod", "Filmes Adicionados Recentemente", recent, 3, null);
-                setShelf("ser", "Séries Adicionadas Recentemente", ser, 4, null);
+                boolean hc = hid.contains("cats");
+                setShelf("cw", "Continuar Assistindo", hid.contains("cw") ? none : cw, 0, null);
+                setShelf("myser", "Minhas Séries", hid.contains("myser") ? none : mySer.isEmpty() ? EMPTY_SER : mySer, mySer.isEmpty() ? 6 : 4, null);
+                setShelf("myvod", "Meus Filmes", hid.contains("myvod") ? none : myVod.isEmpty() ? EMPTY_VOD : myVod, myVod.isEmpty() ? 7 : 3, null);
+                setShelf("vod", "Filmes Adicionados Recentemente", hid.contains("vod") ? none : recent, 3, null);
+                setShelf("ser", "Séries Adicionadas Recentemente", hid.contains("ser") ? none : ser, 4, null);
                 for (String[] k : cats) {
                     String key = "cat:" + k[0] + ":" + k[1];
                     int kind = Db.LIVE.equals(k[0]) ? 2 : Db.SERIES.equals(k[0]) ? 4 : 3;
-                    setShelf(key, "★ " + k[2], catItems.get(key), kind, k[1]);
+                    setShelf(key, "★ " + k[2], hc ? none : catItems.get(key), kind, k[1]);
                 }
-                setShelf("addcat", cats.isEmpty() ? "Suas categorias" : "Mais categorias", ADD_CAT, 5, null);
-                setShelf("ch", "Canais Assistidos Recentemente", fchans, 2, Db.CAT_RECENT);
-                setShelf("other", "Canais Favoritos", others, 2, Db.CAT_FAV);
+                setShelf("addcat", cats.isEmpty() ? "Suas categorias" : "Mais categorias", hc ? none : ADD_CAT, 5, null);
+                setShelf("ch", "Canais Assistidos Recentemente", hid.contains("ch") ? none : fchans, 2, Db.CAT_RECENT);
+                setShelf("other", "Canais Favoritos", hid.contains("other") ? none : others, 2, Db.CAT_FAV);
                 if (!sameKeys(featured, feat) && !feat.isEmpty()) {
                     featured = feat;
                     buildDots();
@@ -420,9 +430,11 @@ public final class HomeScreen implements Screen {
                 return true;
             });
             if (kind == 0) slot.card.setOnLongClickListener(v -> {
-                Bg.run(() -> Db.get(c).removeHistory(fm.skey));
-                host.hint("Removido de Continuar Assistindo");
-                v.postDelayed(this::reload, 300);
+                TitleMenu.continuing(c, host, fm, this::reload);
+                return true;
+            });
+            if (kind == 3 || kind == 4) slot.card.setOnLongClickListener(v -> {
+                TitleMenu.list(c, host, fm, this::reload);
                 return true;
             });
             s.add(slot);
@@ -581,10 +593,10 @@ public final class HomeScreen implements Screen {
     private void bindInfo(Media m) {
         boolean mine = real && myList.contains(m.skey);
         eyebrow.setText(!real ? "EXEMPLO · CADASTRE SUA LISTA EM AJUSTES"
-                : mine ? "DA SUA MINHA LISTA"
+                : mine ? "DE MINHA LISTA"
                 : m.kind == Media.SERIES ? "SÉRIE EM DESTAQUE" : "ADICIONADO RECENTEMENTE");
         list.setText(mine ? "✓ Na Minha Lista" : "+ Minha Lista");
-        play.setText(m.kind == Media.SERIES ? "▶ Ver episódios" : "▶ Assistir");
+        play.setText(m.kind == Media.SERIES ? "Ver episódios" : "Ver título");
         title.setText(m.title);
         synopsis.setText(m.synopsis == null ? "" : m.synopsis);
         if (real && m.rating != null && m.badges.length == 0) m.badges = new String[] {"★ " + m.rating};

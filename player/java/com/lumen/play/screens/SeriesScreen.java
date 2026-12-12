@@ -239,6 +239,8 @@ public final class SeriesScreen implements Screen {
                 if (p > 0) prog.put(e.skey, p);
             }
             final java.util.Set<String> fs = db.seenOf(keys);
+            for (Media e : eps) if (e.durationMin <= 0) e.durationMin = com.lumen.play.util.EpDur.get(c, e.skey);
+            final boolean inList = series.skey != null && db.isFav(series.skey);
             final List<Media> fe = eps;
             final String ferr = err;
             Bg.ui(() -> {
@@ -275,6 +277,7 @@ public final class SeriesScreen implements Screen {
                 updatePlayLabel();
                 adapter.set(bySeason.values().iterator().next());
                 actions.play.requestFocus();
+                if (inList) measureDurations(fe);
             });
         });
     }
@@ -390,5 +393,28 @@ public final class SeriesScreen implements Screen {
         });
     }
 
-    @Override public void onHide() {}
+    @Override public void onHide() { measuring = false; }
+
+    /** Página aberta e série na Minha Lista: mede, um por vez, a duração dos episódios sem ela. */
+    private volatile boolean measuring;
+
+    private void measureDurations(List<Media> eps) {
+        measuring = true;
+        final String ua = com.lumen.play.data.Store.ua(c);
+        new Thread(() -> {
+            for (Media e : eps) {
+                if (!measuring) return;
+                if (e.durationMin > 0 || e.url == null) continue;
+                while (com.lumen.play.util.EpDur.paused && measuring) {
+                    try { Thread.sleep(2000); } catch (InterruptedException ie) { return; }
+                }
+                if (!measuring) return;
+                int m = com.lumen.play.util.EpDur.measure(c, e.skey, e.url, ua);
+                if (m > 0) Bg.ui(() -> {
+                    e.durationMin = m;
+                    adapter.notifyDataSetChanged();
+                });
+            }
+        }, "ep-dur").start();
+    }
 }

@@ -433,6 +433,9 @@ public final class PlayerActivity extends Activity {
         session.setActive(true);
     }
 
+    /** Já tentou o DNS seguro para o vídeo atual (uma vez por vídeo). */
+    private boolean dohTried;
+
     private MediaSource source(String url, boolean hls) { return Playback.source(http, url, hls); }
 
     private static boolean looksHls(String url) { return Playback.looksHls(url); }
@@ -440,6 +443,7 @@ public final class PlayerActivity extends Activity {
     private void start(Media m, long posMs) {
         ensurePlayer();
         current = m;
+        dohTried = false;
         triedHls = looksHls(m.url);
         player.setMediaSource(source(m.url, triedHls), posMs);
         player.prepare();
@@ -609,6 +613,33 @@ public final class PlayerActivity extends Activity {
                 triedHls = true;
                 player.setMediaSource(source(current.url, true), C.TIME_UNSET);
                 player.prepare();
+                return;
+            }
+            // Servidor do filme que o DNS da operadora não acha: tenta uma vez pelo DNS seguro.
+            if (!dohTried && com.lumen.play.util.Doh.isDnsError(e)) {
+                dohTried = true;
+                final Media m = current;
+                final boolean hls = triedHls;
+                final long pos = liveMode ? C.TIME_UNSET : Math.max(0, player.getCurrentPosition());
+                spinner.setText("Conectando por DNS seguro…");
+                spinner.setVisibility(View.VISIBLE);
+                final String ua = com.lumen.play.data.Store.ua(PlayerActivity.this);
+                new Thread(() -> {
+                    com.lumen.play.util.Doh.Target t = com.lumen.play.util.Doh.follow(m.url, ua);
+                    runOnUiThread(() -> {
+                        if (player == null || current != m) return;
+                        if (t == null) {
+                            spinner.setText(errorText(code));
+                            showInfo();
+                            return;
+                        }
+                        androidx.media3.datasource.DefaultHttpDataSource.Factory f = t.host == null ? http
+                                : com.lumen.play.util.Playback.httpWithHost(PlayerActivity.this, t.host);
+                        player.setMediaSource(com.lumen.play.util.Playback.source(f, t.url, hls), pos);
+                        player.prepare();
+                        player.setPlayWhenReady(true);
+                    });
+                }, "doh").start();
                 return;
             }
             if (liveMode && retries < 3) {
@@ -1287,6 +1318,7 @@ public final class PlayerActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        com.lumen.play.util.EpDur.paused = true; // nada de medir episódios enquanto o vídeo usa a conexão
         infoBar.post(tick);
         if (liveMode) {
             if (!channels.isEmpty()) playIndex(index);
@@ -1310,6 +1342,7 @@ public final class PlayerActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
+        com.lumen.play.util.EpDur.paused = false;
         infoBar.removeCallbacks(tick);
         if (idleBox != null) {
             // Saiu da tela: nada de contagem rodando escondida (próximo episódio ou "tem alguém assistindo?").

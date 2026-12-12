@@ -80,6 +80,8 @@ public final class SettingsScreen implements Screen {
         buildParental();
         section("historico", "Histórico", "O que foi assistido, em lista");
         buildHistory();
+        section("inicio", "Início", "Ordem das fileiras e quais aparecem");
+        buildHomeLayout();
         section("timer", "Timer e automático", "Pausa longa, próximo episódio, madrugada");
         buildTimer();
         section("ocultos", "Ocultos", "Canais e categorias escondidos");
@@ -145,6 +147,7 @@ public final class SettingsScreen implements Screen {
         open = key;
         if (key.equals("historico")) loadHistory();
         if (key.equals("ocultos")) loadHidden();
+        if (key.equals("inicio")) loadHomeRows(null, 0);
         gallery.setVisibility(View.GONE);
         for (java.util.Map.Entry<String, LinearLayout> e : pages.entrySet())
             e.getValue().setVisibility(e.getKey().equals(key) ? View.VISIBLE : View.GONE);
@@ -920,6 +923,78 @@ public final class SettingsScreen implements Screen {
                 }
             });
         });
+    }
+
+    private LinearLayout homeRows;
+
+    private void buildHomeLayout() {
+        LinearLayout p = panel("Início", "Organizar as fileiras");
+        note(p, "Vale para a pessoa que está usando agora. ▲ ▼ mudam a ordem; OK no nome mostra ou esconde a fileira.");
+        homeRows = new LinearLayout(c);
+        homeRows.setOrientation(LinearLayout.VERTICAL);
+        homeRows.setClipChildren(false);
+        homeRows.setClipToPadding(false);
+        p.addView(homeRows, lp(-1, 14));
+        GlassButton reset = new GlassButton(c, "Voltar ao padrão");
+        LinearLayout r = row();
+        addButton(r, reset);
+        p.addView(r, lp(-2, 18));
+        reset.setOnClickListener(v -> {
+            com.lumen.play.data.HomeLayout.reset(c);
+            loadHomeRows(null, 0);
+            host.refreshAll();
+            host.hint("Início voltou à ordem padrão.");
+        });
+        loadHomeRows(null, 0);
+    }
+
+    /** Monta a lista; focusKey/focusCol devolvem o foco ao mesmo botão depois de mover ou esconder. */
+    private void loadHomeRows(String focusKey, int focusCol) {
+        homeRows.removeAllViews();
+        java.util.Set<String> hid = com.lumen.play.data.HomeLayout.hidden(c);
+        java.util.List<String> order = com.lumen.play.data.HomeLayout.order(c);
+        for (int i = 0; i < order.size(); i++) {
+            final String key = order.get(i);
+            boolean hidden = hid.contains(key);
+            LinearLayout r = row();
+            GlassButton up = chip("▲");
+            GlassButton down = chip("▼");
+            GlassButton name = chip((hidden ? "◌  " : "●  ") + com.lumen.play.data.HomeLayout.label(key)
+                    + (hidden ? "  ·  escondida" : ""));
+            name.setAlpha(hidden ? 0.6f : 1f);
+            up.setEnabled(i > 0);
+            up.setFocusable(i > 0);
+            up.setAlpha(i > 0 ? 1f : 0.35f);
+            down.setEnabled(i < order.size() - 1);
+            down.setFocusable(i < order.size() - 1);
+            down.setAlpha(i < order.size() - 1 ? 1f : 0.35f);
+            up.setOnClickListener(v -> {
+                com.lumen.play.data.HomeLayout.move(c, key, -1);
+                loadHomeRows(key, 0);
+                host.refreshAll();
+            });
+            down.setOnClickListener(v -> {
+                com.lumen.play.data.HomeLayout.move(c, key, 1);
+                loadHomeRows(key, 1);
+                host.refreshAll();
+            });
+            name.setOnClickListener(v -> {
+                boolean h = com.lumen.play.data.HomeLayout.toggleHidden(c, key);
+                host.hint(com.lumen.play.data.HomeLayout.label(key) + (h ? " escondida do Início" : " voltou ao Início"));
+                loadHomeRows(key, 2);
+                host.refreshAll();
+            });
+            addButton(r, up);
+            addButton(r, down);
+            addButton(r, name);
+            homeRows.addView(r, lp(-2, i == 0 ? 0 : 10));
+            if (key.equals(focusKey)) {
+                View target = focusCol == 0 ? up : focusCol == 1 ? down : name;
+                if (!target.isEnabled()) target = name;
+                final View t = target;
+                homeRows.post(t::requestFocus);
+            }
+        }
     }
 
     private void buildNotebook() {

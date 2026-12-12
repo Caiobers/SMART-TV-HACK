@@ -41,6 +41,15 @@ public final class Playback {
                 .setReadTimeoutMs(20000);
     }
 
+    /** Fonte http com o nome do servidor no cabeçalho Host (quando o endereço foi trocado pelo IP do DNS seguro). */
+    public static DefaultHttpDataSource.Factory httpWithHost(Context c, String host) {
+        DefaultHttpDataSource.Factory f = http(c);
+        java.util.Map<String, String> h = new java.util.HashMap<>();
+        h.put("Host", host);
+        f.setDefaultRequestProperties(h);
+        return f;
+    }
+
     public static MediaSource source(DefaultHttpDataSource.Factory http, String url, boolean hls) {
         MediaItem item = new MediaItem.Builder().setUri(Uri.parse(url))
                 .setMimeType(hls ? MimeTypes.APPLICATION_M3U8 : null).build();

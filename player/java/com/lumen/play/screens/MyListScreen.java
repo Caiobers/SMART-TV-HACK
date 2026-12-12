@@ -158,6 +158,14 @@ public final class MyListScreen implements Screen {
                 s.add(slot);
                 continue;
             }
+            if (wide) {
+                slot.card.setOnLongClickListener(v -> {
+                    TitleMenu.continuing(c, host, m, this::reload);
+                    return true;
+                });
+                s.add(slot);
+                continue;
+            }
             slot.card.setOnLongClickListener(v -> {
                 String q = wide ? "Deseja remover " + m.title + " do Continuar Assistindo?"
                         : "Deseja remover " + m.title + " da sua lista?";

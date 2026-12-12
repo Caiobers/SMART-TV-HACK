@@ -265,6 +265,10 @@ public final class SearchScreen implements Screen {
                 else if (kind == 1) host.openMovie(m);
                 else host.openSeries(m);
             });
+            if (kind != 0) slot.card.setOnLongClickListener(v -> {
+                TitleMenu.list(c, host, m, null);
+                return true;
+            });
             s.add(slot);
         }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
