@@ -1,0 +1,658 @@
+import UIKit
+import AVFoundation
+import AVKit
+import VLCKitSPM
+
+/// Tela do player com o motor do VLC e controles no visual do player da Apple (Liquid Glass):
+/// fechar e AirPlay no alto, retroceder/play/avançar no centro, título e barra de progresso de vidro
+/// embaixo, menu nativo de Áudio e Legendas e de Velocidade. Toque mostra/esconde; toque duplo nas
+/// laterais pula 10 s.
+final class VlcPlayerViewController: UIViewController, UIGestureRecognizerDelegate {
+    struct Options {
+        let url: URL
+        let title: String
+        let startAt: Double
+        let live: Bool
+        let idleMin: Int
+        let userAgent: String
+    }
+
+    var onProgress: (([String: Any]) -> Void)?
+    var onFinish: (([String: Any], String?) -> Void)?
+
+    private let opts: Options
+    private let player = VLCMediaPlayer()
+    private var media: VLCMedia?
+    private let videoView = UIView()
+    private let controls = UIView()
+    private let spinner = UIActivityIndicatorView(style: .large)
+
+    private var playGlass: UIVisualEffectView!
+    private var playButton: UIButton!
+    private var backGlass: UIVisualEffectView!
+    private var fwdGlass: UIVisualEffectView!
+    private let slider = ScrubberSlider()
+    private let elapsedLabel = UILabel()
+    private let remainLabel = UILabel()
+    private let titleLabel = UILabel()
+    private let liveBadge = UILabel()
+    private let skipFlash = UILabel()
+
+    private var tick: Timer?
+    private var hideWork: DispatchWorkItem?
+    private var scrubbing = false
+    private var everPlayed = false
+    private var ended = false
+    private var finished = false
+    private var lastTimeMs: Int32 = -1
+    private var stalledTicks = 0
+    private var lastProgress = Date()
+    private let openedAt = Date()
+    private var rate: Float = 1
+    private var idleTimer: Timer?
+    private var idleCloseTimer: Timer?
+    private weak var idleAlert: UIAlertController?
+    private var observers: [NSObjectProtocol] = []
+
+    init(options: Options) {
+        opts = options
+        super.init(nibName: nil, bundle: nil)
+        modalPresentationStyle = .fullScreen
+        modalTransitionStyle = .crossDissolve
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var prefersStatusBarHidden: Bool { true }
+    override var prefersHomeIndicatorAutoHidden: Bool { true }
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .all }
+    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+
+    // MARK: Ciclo de vida
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        overrideUserInterfaceStyle = .dark
+
+        videoView.translatesAutoresizingMaskIntoConstraints = false
+        videoView.backgroundColor = .black
+        view.addSubview(videoView)
+        GlassKit.pin(videoView, to: view)
+
+        spinner.translatesAutoresizingMaskIntoConstraints = false
+        spinner.color = .white
+        spinner.hidesWhenStopped = true
+        view.addSubview(spinner)
+        NSLayoutConstraint.activate([
+            spinner.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            spinner.centerYAnchor.constraint(equalTo: view.centerYAnchor)
+        ])
+        spinner.startAnimating()
+
+        buildControls()
+        buildGestures()
+
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .moviePlayback)
+        try? session.setActive(true)
+
+        let media = VLCMedia(url: opts.url)
+        media.addOption(":http-user-agent=\(opts.userAgent)")
+        media.addOption(":network-caching=\(opts.live ? 2000 : 3000)")
+        media.addOption(":http-reconnect")
+        if !opts.live && opts.startAt >= 2 {
+            media.addOption(":start-time=\(Int(opts.startAt))")
+        }
+        self.media = media
+        player.media = media
+        player.drawable = videoView
+
+        let nc = NotificationCenter.default
+        observers.append(nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            guard let self = self, !self.finished else { return }
+            if self.player.isPlaying { self.player.pause() }
+            self.onProgress?(self.state())
+        })
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !finished, tick == nil else { return }
+        player.play()
+        tick = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.update() }
+        showControls()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        // Fechado por fora (ex.: outro player abriu): encerra e responde.
+        if presentingViewController == nil && !finished {
+            close(error: nil)
+        }
+    }
+
+    deinit {
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+    }
+
+    // MARK: Controles
+
+    private func label(_ l: UILabel, size: CGFloat, weight: UIFont.Weight, mono: Bool = false) {
+        l.translatesAutoresizingMaskIntoConstraints = false
+        l.textColor = .white
+        l.font = mono ? UIFont.monospacedDigitSystemFont(ofSize: size, weight: weight) : UIFont.systemFont(ofSize: size, weight: weight)
+    }
+
+    private func buildControls() {
+        controls.translatesAutoresizingMaskIntoConstraints = false
+        controls.alpha = 0
+        view.addSubview(controls)
+        GlassKit.pin(controls, to: view)
+
+        let topShade = ShadeView(top: true)
+        let bottomShade = ShadeView(top: false)
+        controls.addSubview(topShade)
+        controls.addSubview(bottomShade)
+        NSLayoutConstraint.activate([
+            topShade.leadingAnchor.constraint(equalTo: controls.leadingAnchor),
+            topShade.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
+            topShade.topAnchor.constraint(equalTo: controls.topAnchor),
+            topShade.heightAnchor.constraint(equalToConstant: 150),
+            bottomShade.leadingAnchor.constraint(equalTo: controls.leadingAnchor),
+            bottomShade.trailingAnchor.constraint(equalTo: controls.trailingAnchor),
+            bottomShade.bottomAnchor.constraint(equalTo: controls.bottomAnchor),
+            bottomShade.heightAnchor.constraint(equalToConstant: 220)
+        ])
+
+        let guide = controls.safeAreaLayoutGuide
+
+        // Alto à esquerda: fechar.
+        let (closeGlass, closeButton) = GlassKit.circleButton(symbol: "xmark", size: 44, pointSize: 16, weight: .bold)
+        closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
+        closeButton.accessibilityLabel = "Fechar"
+        controls.addSubview(closeGlass)
+
+        // Alto à direita: cápsula com Velocidade, Áudio e Legendas e AirPlay.
+        let pill = GlassKit.surface(radius: 22)
+        controls.addSubview(pill)
+        let stack = UIStackView()
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.axis = .horizontal
+        stack.spacing = 2
+        stack.alignment = .center
+        pill.contentView.addSubview(stack)
+        GlassKit.pin(stack, to: pill.contentView, inset: 0)
+
+        if !opts.live {
+            let speed = menuButton(symbol: "gauge.with.dots.needle.67percent", label: "Velocidade") { [weak self] in
+                self?.speedMenu() ?? []
+            }
+            stack.addArrangedSubview(speed)
+        }
+        let tracks = menuButton(symbol: "text.bubble", label: "Áudio e legendas") { [weak self] in
+            self?.trackMenu() ?? []
+        }
+        stack.addArrangedSubview(tracks)
+
+        let route = AVRoutePickerView()
+        route.translatesAutoresizingMaskIntoConstraints = false
+        route.tintColor = .white
+        route.activeTintColor = .systemBlue
+        route.prioritizesVideoDevices = true
+        stack.addArrangedSubview(route)
+        NSLayoutConstraint.activate([
+            route.widthAnchor.constraint(equalToConstant: 46),
+            route.heightAnchor.constraint(equalToConstant: 44)
+        ])
+
+        // Centro: retroceder 10 s, play/pausa, avançar 10 s.
+        let (pg, pb) = GlassKit.circleButton(symbol: "pause.fill", size: 84, pointSize: 34, weight: .bold)
+        playGlass = pg
+        playButton = pb
+        pb.addTarget(self, action: #selector(togglePlay), for: .touchUpInside)
+        pb.accessibilityLabel = "Reproduzir ou pausar"
+        let (bg, bb) = GlassKit.circleButton(symbol: "gobackward.10", size: 60, pointSize: 24)
+        backGlass = bg
+        bb.addTarget(self, action: #selector(back10), for: .touchUpInside)
+        bb.accessibilityLabel = "Voltar 10 segundos"
+        let (fg, fb) = GlassKit.circleButton(symbol: "goforward.10", size: 60, pointSize: 24)
+        fwdGlass = fg
+        fb.addTarget(self, action: #selector(fwd10), for: .touchUpInside)
+        fb.accessibilityLabel = "Avançar 10 segundos"
+        [pg, bg, fg].forEach { controls.addSubview($0) }
+        bg.isHidden = opts.live
+        fg.isHidden = opts.live
+
+        // Embaixo: título e barra de vidro com tempo decorrido, progresso e tempo restante.
+        label(titleLabel, size: 22, weight: .bold)
+        titleLabel.text = opts.title
+        titleLabel.numberOfLines = 1
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.layer.shadowColor = UIColor.black.cgColor
+        titleLabel.layer.shadowOpacity = 0.35
+        titleLabel.layer.shadowRadius = 6
+        titleLabel.layer.shadowOffset = .zero
+        controls.addSubview(titleLabel)
+
+        let bar = GlassKit.surface(radius: 24)
+        controls.addSubview(bar)
+        label(elapsedLabel, size: 13, weight: .semibold, mono: true)
+        label(remainLabel, size: 13, weight: .semibold, mono: true)
+        elapsedLabel.textColor = UIColor(white: 1, alpha: 0.85)
+        remainLabel.textColor = UIColor(white: 1, alpha: 0.85)
+        elapsedLabel.text = "0:00"
+        remainLabel.text = "--:--"
+        remainLabel.textAlignment = .right
+        slider.translatesAutoresizingMaskIntoConstraints = false
+        slider.minimumValue = 0
+        slider.maximumValue = 1
+        slider.addTarget(self, action: #selector(scrubStart), for: .touchDown)
+        slider.addTarget(self, action: #selector(scrubMove), for: .valueChanged)
+        slider.addTarget(self, action: #selector(scrubEnd), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+
+        liveBadge.translatesAutoresizingMaskIntoConstraints = false
+        liveBadge.text = "  AO VIVO  "
+        liveBadge.font = UIFont.systemFont(ofSize: 13, weight: .bold)
+        liveBadge.textColor = .white
+        liveBadge.backgroundColor = UIColor.systemRed.withAlphaComponent(0.85)
+        liveBadge.layer.cornerRadius = 11
+        liveBadge.layer.cornerCurve = .continuous
+        liveBadge.clipsToBounds = true
+
+        if opts.live {
+            bar.contentView.addSubview(liveBadge)
+            NSLayoutConstraint.activate([
+                liveBadge.leadingAnchor.constraint(equalTo: bar.contentView.leadingAnchor, constant: 14),
+                liveBadge.centerYAnchor.constraint(equalTo: bar.contentView.centerYAnchor),
+                liveBadge.heightAnchor.constraint(equalToConstant: 22),
+                liveBadge.trailingAnchor.constraint(lessThanOrEqualTo: bar.contentView.trailingAnchor, constant: -14)
+            ])
+        } else {
+            [elapsedLabel, slider, remainLabel].forEach { bar.contentView.addSubview($0) }
+            NSLayoutConstraint.activate([
+                elapsedLabel.leadingAnchor.constraint(equalTo: bar.contentView.leadingAnchor, constant: 18),
+                elapsedLabel.centerYAnchor.constraint(equalTo: bar.contentView.centerYAnchor),
+                elapsedLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 44),
+                slider.leadingAnchor.constraint(equalTo: elapsedLabel.trailingAnchor, constant: 12),
+                slider.centerYAnchor.constraint(equalTo: bar.contentView.centerYAnchor),
+                remainLabel.leadingAnchor.constraint(equalTo: slider.trailingAnchor, constant: 12),
+                remainLabel.trailingAnchor.constraint(equalTo: bar.contentView.trailingAnchor, constant: -18),
+                remainLabel.centerYAnchor.constraint(equalTo: bar.contentView.centerYAnchor),
+                remainLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 52)
+            ])
+        }
+
+        // Aviso "−10 s / +10 s" do toque duplo.
+        skipFlash.translatesAutoresizingMaskIntoConstraints = false
+        skipFlash.font = UIFont.systemFont(ofSize: 17, weight: .semibold)
+        skipFlash.textColor = .white
+        skipFlash.alpha = 0
+        view.addSubview(skipFlash)
+
+        NSLayoutConstraint.activate([
+            closeGlass.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 20),
+            closeGlass.topAnchor.constraint(equalTo: guide.topAnchor, constant: 16),
+
+            pill.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -20),
+            pill.centerYAnchor.constraint(equalTo: closeGlass.centerYAnchor),
+            pill.heightAnchor.constraint(equalToConstant: 44),
+
+            pg.centerXAnchor.constraint(equalTo: controls.centerXAnchor),
+            pg.centerYAnchor.constraint(equalTo: controls.centerYAnchor),
+            bg.centerYAnchor.constraint(equalTo: pg.centerYAnchor),
+            bg.trailingAnchor.constraint(equalTo: pg.leadingAnchor, constant: -48),
+            fg.centerYAnchor.constraint(equalTo: pg.centerYAnchor),
+            fg.leadingAnchor.constraint(equalTo: pg.trailingAnchor, constant: 48),
+
+            bar.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 20),
+            bar.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -20),
+            bar.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -14),
+            bar.heightAnchor.constraint(equalToConstant: 48),
+
+            titleLabel.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 6),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: bar.trailingAnchor, constant: -6),
+            titleLabel.bottomAnchor.constraint(equalTo: bar.topAnchor, constant: -12),
+
+            skipFlash.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            skipFlash.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 24)
+        ])
+    }
+
+    /// Botão da cápsula que abre um menu nativo do iOS montado na hora do toque.
+    private func menuButton(symbol: String, label: String, items: @escaping () -> [UIMenuElement]) -> UIButton {
+        let b = UIButton(type: .system)
+        b.translatesAutoresizingMaskIntoConstraints = false
+        b.tintColor = .white
+        b.setImage(GlassKit.image(symbol, pointSize: 17), for: .normal)
+        b.accessibilityLabel = label
+        b.showsMenuAsPrimaryAction = true
+        b.menu = UIMenu(title: "", children: [
+            UIDeferredMenuElement.uncached { [weak self] done in
+                self?.keepControls()
+                done(items())
+            }
+        ])
+        NSLayoutConstraint.activate([
+            b.widthAnchor.constraint(equalToConstant: 46),
+            b.heightAnchor.constraint(equalToConstant: 44)
+        ])
+        return b
+    }
+
+    private func pairs(_ names: [Any]?, _ indexes: [Any]?) -> [(Int32, String)] {
+        let n = names ?? []
+        let i = indexes ?? []
+        var out: [(Int32, String)] = []
+        for k in 0..<min(n.count, i.count) {
+            let id = (i[k] as? NSNumber)?.int32Value ?? -1
+            let name = (n[k] as? String) ?? "Faixa \(k + 1)"
+            out.append((id, name))
+        }
+        return out
+    }
+
+    private func trackMenu() -> [UIMenuElement] {
+        let audioCurrent = player.currentAudioTrackIndex
+        let audio: [UIMenuElement] = pairs(player.audioTrackNames, player.audioTrackIndexes)
+            .filter { $0.0 >= 0 }
+            .map { id, name in
+                UIAction(title: name, state: id == audioCurrent ? .on : .off) { [weak self] _ in
+                    self?.player.currentAudioTrackIndex = id
+                }
+            }
+        let subCurrent = player.currentVideoSubTitleIndex
+        var subs: [UIMenuElement] = [
+            UIAction(title: "Desligadas", state: subCurrent < 0 ? .on : .off) { [weak self] _ in
+                self?.player.currentVideoSubTitleIndex = -1
+            }
+        ]
+        subs += pairs(player.videoSubTitlesNames, player.videoSubTitlesIndexes)
+            .filter { $0.0 >= 0 }
+            .map { id, name in
+                UIAction(title: name, state: id == subCurrent ? .on : .off) { [weak self] _ in
+                    self?.player.currentVideoSubTitleIndex = id
+                }
+            }
+        let audioMenu = UIMenu(title: "Áudio", image: UIImage(systemName: "waveform"), options: .displayInline,
+                               children: audio.isEmpty ? [UIAction(title: "Padrão", attributes: .disabled) { _ in }] : audio)
+        let subMenu = UIMenu(title: "Legendas", image: UIImage(systemName: "captions.bubble"), options: .displayInline, children: subs)
+        return [audioMenu, subMenu]
+    }
+
+    private func speedMenu() -> [UIMenuElement] {
+        let speeds: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 2]
+        return speeds.map { s in
+            let title = s == 1 ? "Normal" : String(format: "%gx", s).replacingOccurrences(of: ".", with: ",")
+            return UIAction(title: title, state: abs(s - rate) < 0.01 ? .on : .off) { [weak self] _ in
+                self?.rate = s
+                self?.player.rate = s
+            }
+        }
+    }
+
+    private func buildGestures() {
+        let single = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        single.delegate = self
+        let double = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:)))
+        double.numberOfTapsRequired = 2
+        double.delegate = self
+        single.require(toFail: double)
+        view.addGestureRecognizer(single)
+        view.addGestureRecognizer(double)
+    }
+
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        var v = touch.view
+        while let cur = v {
+            if cur is UIControl || cur is UIVisualEffectView || cur is AVRoutePickerView { return false }
+            if cur === view { break }
+            v = cur.superview
+        }
+        return true
+    }
+
+    // MARK: Ações
+
+    @objc private func tapped() {
+        if controls.alpha > 0.5 { hideControls() } else { showControls() }
+    }
+
+    @objc private func doubleTapped(_ g: UITapGestureRecognizer) {
+        guard !opts.live else { return }
+        let x = g.location(in: view).x
+        if x < view.bounds.width / 2 { back10() } else { fwd10() }
+    }
+
+    @objc private func togglePlay() {
+        if player.isPlaying {
+            player.pause()
+        } else {
+            player.play()
+            if rate != 1 { player.rate = rate }
+        }
+        setPlayIcon(playing: !player.isPlaying)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        keepControls()
+    }
+
+    @objc private func back10() { jump(-10) }
+    @objc private func fwd10() { jump(10) }
+
+    private func jump(_ seconds: Int32) {
+        guard !opts.live else { return }
+        if seconds < 0 { player.jumpBackward(-seconds) } else { player.jumpForward(seconds) }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        skipFlash.text = seconds < 0 ? "−10 s" : "+10 s"
+        skipFlash.alpha = 1
+        UIView.animate(withDuration: 0.4, delay: 0.5, options: [.curveEaseOut]) { self.skipFlash.alpha = 0 }
+        keepControls()
+    }
+
+    @objc private func closeTapped() {
+        close(error: nil)
+    }
+
+    @objc private func scrubStart() {
+        scrubbing = true
+        hideWork?.cancel()
+    }
+
+    @objc private func scrubMove() {
+        let len = Double(media?.length.intValue ?? 0) / 1000
+        guard len > 0 else { return }
+        let t = Double(slider.value) * len
+        elapsedLabel.text = fmt(t)
+        remainLabel.text = "−" + fmt(len - t)
+    }
+
+    @objc private func scrubEnd() {
+        if player.isSeekable {
+            player.position = slider.value
+        }
+        scrubbing = false
+        keepControls()
+    }
+
+    private func setPlayIcon(playing: Bool) {
+        playButton.setImage(GlassKit.image(playing ? "pause.fill" : "play.fill", pointSize: 34, weight: .bold), for: .normal)
+    }
+
+    private func showControls() {
+        UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+            self.controls.alpha = 1
+        }
+        keepControls()
+    }
+
+    private func hideControls() {
+        hideWork?.cancel()
+        UIView.animate(withDuration: 0.3, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+            self.controls.alpha = 0
+        }
+    }
+
+    /// Reinicia a contagem para esconder os controles (4 s tocando; pausado fica visível).
+    private func keepControls() {
+        hideWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self, self.player.isPlaying, !self.scrubbing else { return }
+            self.hideControls()
+        }
+        hideWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
+    }
+
+    // MARK: Estado
+
+    private func fmt(_ seconds: Double) -> String {
+        let s = max(0, Int(seconds.rounded()))
+        let h = s / 3600, m = (s % 3600) / 60, sec = s % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, sec) : String(format: "%d:%02d", m, sec)
+    }
+
+    private func state() -> [String: Any] {
+        let pos = Double(player.time.intValue) / 1000
+        let dur = Double(media?.length.intValue ?? 0) / 1000
+        return ["position": max(0, pos), "duration": max(0, dur), "ended": ended, "engine": "vlc"]
+    }
+
+    private func update() {
+        guard !finished else { return }
+        let st = player.state
+        let timeMs = player.time.intValue
+        let lenMs = media?.length.intValue ?? 0
+        let playing = player.isPlaying
+
+        if playing && timeMs > 0 { everPlayed = true }
+
+        // Carregando: girando até o tempo andar.
+        if playing && timeMs != lastTimeMs {
+            stalledTicks = 0
+            if spinner.isAnimating { spinner.stopAnimating() }
+        } else if playing {
+            stalledTicks += 1
+            if stalledTicks >= 2 && !spinner.isAnimating { spinner.startAnimating() }
+        } else if st == .paused && spinner.isAnimating {
+            spinner.stopAnimating()
+        }
+        lastTimeMs = timeMs
+
+        switch st {
+        case .error:
+            if everPlayed {
+                close(error: nil)
+            } else {
+                close(error: "O motor VLC não conseguiu abrir este vídeo (servidor recusou ou formato inválido).")
+            }
+            return
+        case .ended:
+            ended = !opts.live
+            close(error: nil)
+            return
+        case .stopped:
+            if everPlayed {
+                ended = !opts.live && lenMs > 0 && timeMs >= lenMs - 5000
+                close(error: nil)
+                return
+            }
+        default:
+            break
+        }
+
+        if !everPlayed && Date().timeIntervalSince(openedAt) > 40 {
+            close(error: "Tempo esgotado: o vídeo não começou em 40 s.")
+            return
+        }
+
+        setPlayIcon(playing: playing)
+
+        if !opts.live && !scrubbing && lenMs > 0 {
+            let len = Double(lenMs) / 1000
+            let t = Double(timeMs) / 1000
+            slider.value = Float(min(1, max(0, t / len)))
+            elapsedLabel.text = fmt(t)
+            remainLabel.text = "−" + fmt(len - t)
+        }
+
+        if Date().timeIntervalSince(lastProgress) >= 10 && everPlayed {
+            lastProgress = Date()
+            onProgress?(state())
+        }
+
+        idleChanged(paused: st == .paused)
+        if st == .paused && controls.alpha < 0.5 { showControls() }
+    }
+
+    // MARK: "Tem alguém assistindo?"
+
+    private func stopIdle() {
+        idleTimer?.invalidate()
+        idleTimer = nil
+        idleCloseTimer?.invalidate()
+        idleCloseTimer = nil
+        if let a = idleAlert, a.presentingViewController != nil { a.dismiss(animated: true) }
+        idleAlert = nil
+    }
+
+    private func idleChanged(paused: Bool) {
+        guard opts.idleMin > 0 else { return }
+        if !paused {
+            if idleTimer != nil || idleAlert != nil { stopIdle() }
+            return
+        }
+        if idleTimer != nil || idleAlert != nil { return }
+        idleTimer = Timer.scheduledTimer(withTimeInterval: TimeInterval(opts.idleMin * 60), repeats: false) { [weak self] _ in
+            self?.askIdle()
+        }
+    }
+
+    private func askIdle() {
+        idleTimer = nil
+        guard !finished else { return }
+        let alert = UIAlertController(
+            title: "Tem alguém assistindo?",
+            message: "Sem resposta em 5 minutos, o vídeo fecha.",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "Continuar assistindo", style: .default) { [weak self] _ in
+            guard let self = self else { return }
+            self.idleCloseTimer?.invalidate()
+            self.idleCloseTimer = nil
+            self.idleAlert = nil
+            self.player.play()
+        })
+        alert.addAction(UIAlertAction(title: "Fechar", style: .cancel) { [weak self] _ in
+            self?.idleAlert = nil
+            self?.close(error: nil)
+        })
+        idleAlert = alert
+        present(alert, animated: true)
+        idleCloseTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: false) { [weak self] _ in
+            self?.close(error: nil)
+        }
+    }
+
+    // MARK: Fechar
+
+    /// Para o vídeo, fecha a tela e responde o JS (com o progresso ou com o erro).
+    func close(error: String?) {
+        guard !finished else { return }
+        finished = true
+        tick?.invalidate()
+        tick = nil
+        hideWork?.cancel()
+        idleTimer?.invalidate()
+        idleCloseTimer?.invalidate()
+        let result = state()
+        let done = onFinish
+        onFinish = nil
+        onProgress = nil
+        let p = player
+        DispatchQueue.global(qos: .userInitiated).async { p.stop() }
+        if let host = presentingViewController {
+            host.dismiss(animated: true)
+        }
+        done?(result, error)
+    }
+}

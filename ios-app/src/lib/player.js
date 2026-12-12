@@ -5,6 +5,10 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 // Picture-in-Picture, AirPlay e tela cheia em paisagem.
 export const NativePlayer = registerPlugin('NativePlayer');
 
+// Player com o motor do VLC (plugins/holos-vlc): abre MKV, AVI e qualquer formato, com faixas de áudio
+// e legendas, em uma tela no visual do player da Apple. Usado para filmes e episódios.
+export const VlcPlayer = registerPlugin('VlcPlayer');
+
 export const isNativeIOS = () => Capacitor.getPlatform() === 'ios';
 
 /** O que este aparelho consegue tocar por cada caminho. Mostrado em Ajustes. */

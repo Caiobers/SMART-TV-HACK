@@ -81,7 +81,7 @@ export function sharper(url, wide = false, hq = false) {
 export function fmtLeft(h) {
   if (!h || !h.dur) return '';
   const m = Math.max(1, Math.round((h.dur - h.pos) / 60));
-  return m >= 60 ? `faltam ${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}min` : `faltam ${m} min`;
+  return m >= 60 ? `Restam ${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}min` : `Restam ${m} min`;
 }
 
 export function fmtAgo(t) {

@@ -134,7 +134,7 @@ export function Card({ item, shape = 'poster', onClick, progress, badge, sub, on
       }}
     >
       <Art src={item.img} name={item.name} className={shape === 'square' ? 'contain' : ''} showName={shape !== 'wide'} wide={shape === 'wide'} hq={!!item.hq} />
-      {badge && <span className="badge">{badge}</span>}
+      {badge && <span className={/^Restam/.test(badge) ? 'badge soft' : 'badge'}>{badge}</span>}
       {shape === 'wide' && (
         <div className="wide-foot">
           <div className="wide-title">{item.name}</div>

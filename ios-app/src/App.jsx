@@ -3,7 +3,7 @@ import { DialogHost, NavBar, Options, Spinner, dialog, haptic } from './componen
 import WebPlayer from './components/WebPlayer.jsx';
 import { nextEpisodeOf, playEpisode, seasonsOf } from './lib/actions.js';
 import { indexCatalog, loadCatalog } from './lib/catalog.js';
-import { NativePlayer, isNativeIOS, unsupportedOnIOS } from './lib/player.js';
+import { NativePlayer, VlcPlayer, isNativeIOS, unsupportedOnIOS } from './lib/player.js';
 import * as S from './lib/store.js';
 import { isAdultCat, makeApi } from './lib/xtream.js';
 import Catalog from './screens/Catalog.jsx';
@@ -271,10 +271,41 @@ export default function App() {
           }),
         );
       }
-      if (isNativeIOS() && unsupportedOnIOS(sources[0])) {
-        say('Formato MKV/AVI: o iOS não tem decodificador. Pode não tocar.');
-      }
+      // Motor VLC: filmes e episódios abrem nele (qualquer formato, áudio e legendas). Ao vivo usa o player
+      // da Apple (Picture-in-Picture) e só cai no VLC se ele falhar.
+      const vlc = async (url, isLive) => {
+        let sub;
+        try {
+          sub = await VlcPlayer.addListener('progress', (d) => !isLive && saveProgress(meta, d));
+          const res = await VlcPlayer.play({ url, title, startAt, live: isLive, idleMin: prefs.idleMin });
+          if (!isLive) {
+            saveProgress(meta, res);
+            afterPlay(meta, res);
+          }
+          return { ok: true };
+        } catch (e) {
+          return { ok: false, error: (e && e.message) || String(e) };
+        } finally {
+          if (sub) sub.remove();
+        }
+      };
+      let vlcError = null;
       if (prefs.engine === 'native' && isNativeIOS()) {
+        if (!live) {
+          const r = await vlc(sources[0], false);
+          if (r.ok) return;
+          vlcError = r.error;
+          if (unsupportedOnIOS(sources[0])) {
+            const go = await dialog.confirm('O vídeo não abriu', {
+              sub: `${vlcError}\n\nDá para rodar o Diagnóstico em Ajustes › Reprodução.`,
+              ok: 'Tentar no player web',
+            });
+            if (!go) return;
+            await new Promise((done) => setPlayer({ sources, title, startAt, live, meta, done }));
+            return;
+          }
+          say('Tentando o player da Apple…');
+        }
         const nativeSources = sources.filter((u) => !/\.ts(\?|$)/i.test(u));
         const url = nativeSources[0] || sources[0];
         // Filmes/episódios: alguns servidores só entregam o arquivo para certos "players" (User-Agent).
@@ -309,8 +340,16 @@ export default function App() {
                 continue;
               }
             }
+            if (live) {
+              // Canal que o player da Apple não abriu: tenta o VLC com o fluxo MPEG-TS (.ts).
+              const ts = sources.find((u) => /\.ts(\?|$)/i.test(u)) || url;
+              say('Abrindo no motor VLC…');
+              const r = await vlc(ts, true);
+              if (r.ok) return;
+              vlcError = r.error;
+            }
             const go = await dialog.confirm('O player nativo não abriu', {
-              sub: `${(e && e.message) || 'Erro desconhecido'}\n\nDá para tentar no player web ou rodar o Diagnóstico em Ajustes › Reprodução.`,
+              sub: `${(e && e.message) || 'Erro desconhecido'}${vlcError ? `\nVLC: ${vlcError}` : ''}\n\nDá para tentar no player web ou rodar o Diagnóstico em Ajustes › Reprodução.`,
               ok: 'Player web',
             });
             if (!go) return;

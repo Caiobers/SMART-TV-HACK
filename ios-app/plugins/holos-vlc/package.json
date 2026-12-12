@@ -1,0 +1,13 @@
+{
+  "name": "holos-vlc",
+  "version": "1.0.0",
+  "description": "Player do Holos TV com o motor do VLC (MKV, AVI e qualquer formato) e controles no estilo Apple/Liquid Glass",
+  "private": true,
+  "main": "index.js",
+  "files": ["index.js", "Package.swift", "ios/Sources"],
+  "capacitor": {
+    "ios": {
+      "src": "ios"
+    }
+  }
+}

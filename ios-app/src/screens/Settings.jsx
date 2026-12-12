@@ -321,7 +321,7 @@ function Playback({ ctx }) {
           MPEG-TS .ts
         </Pill>
       </Row>
-      <Row label="Player" hint="Nativo (AVPlayer) é o mais estável, com PiP e AirPlay; áudio e legendas ficam no botão de balão dele.">
+      <Row label="Player" hint="Nativo: filmes e episódios abrem no motor VLC (qualquer formato, como MKV e AVI, com áudio e legendas no botão de balão); canais ao vivo abrem no player da Apple, com PiP.">
         <Pill on={prefs.engine === 'native'} onClick={() => set('engine', 'native')}>
           Nativo
         </Pill>
