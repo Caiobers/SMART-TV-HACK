@@ -1,0 +1,70 @@
+package com.lumen.play.screens;
+
+import android.content.Context;
+
+import com.lumen.play.data.Db;
+import com.lumen.play.data.Media;
+import com.lumen.play.util.Bg;
+
+/**
+ * Segurar OK num título: pergunta se adiciona (ou tira) da Minha Lista. Num item do Continuar Assistindo:
+ * episódio → "Ir para Episódios" ou "Remover"; filme → "Remover" ou Minha Lista.
+ */
+final class TitleMenu {
+    private TitleMenu() {}
+
+    static String favKind(Media m) {
+        if (m.kind == Media.SERIES || Db.SERIES.equals(m.dbKind)) return Db.SERIES;
+        return Db.VOD;
+    }
+
+    /** Título comum (pôster): confirma adicionar ou remover da Minha Lista. */
+    static void list(Context c, Screen.Host host, Media m, Runnable changed) {
+        if (m == null || m.skey == null) return;
+        boolean fav = Db.get(c).isFav(m.skey);
+        String q = fav ? "Deseja remover " + m.title + " da Minha Lista?" : "Deseja adicionar " + m.title + " à Minha Lista?";
+        host.openPopup(new ConfirmScreen(c, host, q, fav ? "Remover" : "Adicionar", () -> toggle(c, host, m, changed)));
+    }
+
+    static void toggle(Context c, Screen.Host host, Media m, Runnable changed) {
+        String kind = favKind(m);
+        Bg.run(() -> {
+            boolean on = Db.get(c).toggleFav(m.skey, kind);
+            Bg.ui(() -> {
+                host.hint(on ? "＋  " + m.title + " na Minha Lista" : m.title + " saiu da Minha Lista");
+                if (changed != null) changed.run();
+            });
+        });
+    }
+
+    /** Item do Continuar Assistindo. */
+    static void continuing(Context c, Screen.Host host, Media m, Runnable changed) {
+        if (m == null || m.skey == null) return;
+        Runnable remove = () -> Bg.run(() -> {
+            Db.get(c).removeHistory(m.skey);
+            Bg.ui(() -> {
+                host.hint("Removido de Continuar Assistindo");
+                if (changed != null) changed.run();
+            });
+        });
+        boolean episode = m.kind == Media.EPISODE || Db.EPISODE.equals(m.dbKind);
+        if (episode) {
+            Runnable go = () -> Bg.run(() -> {
+                String sid = Db.get(c).seriesOf(m.skey);
+                Media s = sid == null ? null : Db.get(c).seriesBySid(sid);
+                Bg.ui(() -> {
+                    if (s != null) host.openSeries(s);
+                    else host.hint("Não achei a página dessa série na sua lista.");
+                });
+            });
+            String name = m.seriesTitle != null ? m.seriesTitle : m.title;
+            host.openPopup(new OptionsScreen(c, host, name, m.subtitle,
+                    new String[] {"Ir para Episódios", "Remover do Continuar Assistindo"}, new Runnable[] {go, remove}));
+            return;
+        }
+        boolean fav = Db.get(c).isFav(m.skey);
+        host.openPopup(new OptionsScreen(c, host, m.title, null,
+                new String[] {"Remover do Continuar Assistindo", fav ? "Remover da Minha Lista" : "Adicionar à Minha Lista"},
+                new Runnable[] {remove, () -> toggle(c, host, m, changed)}));
+    }
+}

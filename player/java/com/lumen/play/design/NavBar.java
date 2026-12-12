@@ -54,26 +54,37 @@ public final class NavBar extends FrameLayout {
             tabs[i] = t;
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             if (i > 1) lp.leftMargin = Theme.dp(2);
-            if (i == SETTINGS) continue; // a engrenagem fica fora da pílula, no canto direito
+            if (i == SETTINGS || i == SEARCH) continue; // lupa e engrenagem ficam fora da pílula, no canto direito
             pill.addView(t, lp);
         }
-        // Sem aba Busca: cada aba tem a sua própria busca. O índice SEARCH continua existindo para o código antigo.
-        tabs[SEARCH].setVisibility(View.GONE);
-        tabs[SEARCH].setFocusable(false);
         addView(pill, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL | Gravity.TOP));
-        // Ajustes: botão redondo de vidro sozinho no canto direito, na mesma altura da pílula.
-        LinearLayout gear = new LinearLayout(c);
-        gear.setGravity(Gravity.CENTER);
-        gear.setPadding(Theme.dp(6), Theme.dp(6), Theme.dp(6), Theme.dp(6));
-        gear.setBackground(Theme.glass(0xE616161B, 0x24FFFFFF, Theme.R_PILL));
-        gear.setClipChildren(false);
-        gear.setClipToPadding(false);
-        gear.setElevation(Theme.dp(8));
-        gear.addView(tabs[SETTINGS], new LinearLayout.LayoutParams(-2, -2));
-        addView(gear, new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.TOP));
+        // Busca universal (lupa) e Ajustes (engrenagem): dois botões redondos de vidro no canto direito,
+        // na mesma altura da pílula.
+        LinearLayout side = new LinearLayout(c);
+        side.setOrientation(LinearLayout.HORIZONTAL);
+        side.setClipChildren(false);
+        side.setClipToPadding(false);
+        side.addView(roundBox(c, tabs[SEARCH]), new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(-2, -2);
+        gl.leftMargin = Theme.dp(12);
+        side.addView(roundBox(c, tabs[SETTINGS]), gl);
+        addView(side, new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.TOP));
 
         tabs[HOME].setSelectedTab(true);
         tabs[SETTINGS].setFocusable(false); // só a partir da barra (ver focusWatch)
+        tabs[SEARCH].setFocusable(false);
+    }
+
+    private static LinearLayout roundBox(Context c, View tab) {
+        LinearLayout box = new LinearLayout(c);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(Theme.dp(6), Theme.dp(6), Theme.dp(6), Theme.dp(6));
+        box.setBackground(Theme.glass(0xE616161B, 0x24FFFFFF, Theme.R_PILL));
+        box.setClipChildren(false);
+        box.setClipToPadding(false);
+        box.setElevation(Theme.dp(8));
+        box.addView(tab, new LinearLayout.LayoutParams(-2, -2));
+        return box;
     }
 
     /**
@@ -83,6 +94,7 @@ public final class NavBar extends FrameLayout {
     private final android.view.ViewTreeObserver.OnGlobalFocusChangeListener focusWatch = (o, n) -> {
         boolean inBar = n != null && n != this && isAncestorOf(n);
         tabs[SETTINGS].setFocusable(inBar && !hidden);
+        tabs[SEARCH].setFocusable(inBar && !hidden);
     };
 
     private boolean isAncestorOf(View v) {
@@ -124,7 +136,8 @@ public final class NavBar extends FrameLayout {
         hidden = h;
         animate().translationY(h ? -Theme.dp(90) : 0).alpha(h ? 0f : 1f)
                 .setDuration(Theme.DUR + 80).setInterpolator(Theme.OUT).start();
-        for (Tab t : tabs) t.setFocusable(!h && t.index != SEARCH && (t.index != SETTINGS || isAncestorOf(findFocus() == null ? this : findFocus())));
+        boolean inBar = isAncestorOf(findFocus() == null ? this : findFocus());
+        for (Tab t : tabs) t.setFocusable(!h && ((t.index != SETTINGS && t.index != SEARCH) || inBar));
     }
 
     /** Lupa desenhada à mão (sem ícones/fontes extras no APK). */
@@ -199,11 +212,11 @@ public final class NavBar extends FrameLayout {
             setClickable(true);
             setDefaultFocusHighlightEnabled(false);
             setBackground(bg);
-            if (index == SETTINGS) {
-                // Ajustes: só a engrenagem, num botão redondo.
+            if (index == SETTINGS || index == SEARCH) {
+                // Ajustes e Busca: só o ícone (engrenagem ou lupa), num botão redondo.
                 setText("");
-                setContentDescription(TABS[index]);
-                lens = new Lens(true);
+                setContentDescription(index == SEARCH ? "Buscar em tudo" : TABS[index]);
+                lens = new Lens(index == SETTINGS);
                 int s = Theme.dp(20);
                 lens.setBounds(0, 0, s, s);
                 setCompoundDrawables(lens, null, null, null);

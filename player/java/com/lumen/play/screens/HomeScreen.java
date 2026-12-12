@@ -420,9 +420,11 @@ public final class HomeScreen implements Screen {
                 return true;
             });
             if (kind == 0) slot.card.setOnLongClickListener(v -> {
-                Bg.run(() -> Db.get(c).removeHistory(fm.skey));
-                host.hint("Removido de Continuar Assistindo");
-                v.postDelayed(this::reload, 300);
+                TitleMenu.continuing(c, host, fm, this::reload);
+                return true;
+            });
+            if (kind == 3 || kind == 4) slot.card.setOnLongClickListener(v -> {
+                TitleMenu.list(c, host, fm, this::reload);
                 return true;
             });
             s.add(slot);

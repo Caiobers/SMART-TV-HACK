@@ -748,6 +748,14 @@ public final class Db extends SQLiteOpenHelper {
         }
     }
 
+    /** A série (item da lista) pelo id do Xtream, ou null. */
+    public Media seriesBySid(String sid) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT " + ITEM_COLS + " FROM item WHERE kind='series' AND sid=? LIMIT 1",
+                new String[] {sid})) {
+            return c.moveToFirst() ? media(c) : null;
+        }
+    }
+
     /** Id (Xtream) da série de um episódio, ou null. */
     public String seriesOf(String episodeKey) {
         try (Cursor c = getReadableDatabase().rawQuery("SELECT series FROM epi WHERE skey=?", new String[] {episodeKey})) {
