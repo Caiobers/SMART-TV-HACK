@@ -348,8 +348,16 @@ export default function App() {
               if (r.ok) return;
               vlcError = r.error;
             }
+            // Servidor não encontrado (-1003): mostra para qual endereço o provedor redireciona (sem usuário/senha).
+            let redir = '';
+            if (/-1003/.test((e && e.message) || '')) {
+              try {
+                const c = await NativePlayer.check({ url });
+                if (c.final) redir = `\nO provedor manda para: ${new URL(c.final).host}`;
+              } catch {}
+            }
             const go = await dialog.confirm('O player nativo não abriu', {
-              sub: `${(e && e.message) || 'Erro desconhecido'}${vlcError ? `\nVLC: ${vlcError}` : ''}\n\nDá para tentar no player web ou rodar o Diagnóstico em Ajustes › Reprodução.`,
+              sub: `${(e && e.message) || 'Erro desconhecido'}${redir}${vlcError ? `\nVLC: ${vlcError}` : ''}\n\nDá para tentar no player web ou rodar o Diagnóstico em Ajustes › Reprodução.`,
               ok: 'Player web',
             });
             if (!go) return;

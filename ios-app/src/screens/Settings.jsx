@@ -268,7 +268,7 @@ function Diagnose({ ctx }) {
       }
       try {
         const r = await NativePlayer.check({ url });
-        out.push({ k: 'Servidor', v: r.error ? r.error : `HTTP ${r.status} · ${r.type || 'sem tipo'}${r.final && r.final !== url ? ' · redireciona para ' + hide(r.final) : ''}`, bad: !r.ok });
+        out.push({ k: 'Servidor', v: r.error ? `${r.error}${r.final ? ' · redireciona para ' + hide(r.final) : ''}` : `HTTP ${r.status} · ${r.type || 'sem tipo'}${r.final && r.final !== url ? ' · redireciona para ' + hide(r.final) : ''}`, bad: !r.ok });
       } catch (e) {
         out.push({ k: 'Servidor', v: e.message, bad: true });
       }

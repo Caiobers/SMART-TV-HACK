@@ -378,6 +378,7 @@ final class HeaderProbe: NSObject, URLSessionDataDelegate {
     private var done: (([String: Any]) -> Void)?
     private var session: URLSession?
     private var timer: Timer?
+    private var redirects: [String] = []
 
     static func run(url: URL, userAgent: String?, done: @escaping ([String: Any]) -> Void) {
         let p = HeaderProbe()
@@ -413,9 +414,17 @@ final class HeaderProbe: NSObject, URLSessionDataDelegate {
         completionHandler(.cancel)
     }
 
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        if let u = request.url?.absoluteString { redirects.append(u) }
+        completionHandler(request)
+    }
+
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         if let e = error as NSError? {
-            finish(["ok": false, "error": "\(e.localizedDescription) [\(e.domain) \(e.code)]"])
+            var r: [String: Any] = ["ok": false, "error": "\(e.localizedDescription) [\(e.domain) \(e.code)]"]
+            if let last = redirects.last { r["final"] = last }
+            finish(r)
         }
     }
 }
