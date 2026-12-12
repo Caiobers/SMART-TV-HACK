@@ -447,9 +447,31 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     // ---------- busca por voz ----------
 
     private static final int REQ_VOICE = 77;
+    private static final int REQ_MIC = 78;
+    private android.speech.SpeechRecognizer recognizer;
+    private boolean listening;
 
+    /**
+     * Busca por voz. Primeiro tenta ouvir dentro do app (SpeechRecognizer), o que pede a permissão do
+     * microfone na primeira vez. Se a TV não tiver serviço de reconhecimento para apps, cai para a tela
+     * de voz do sistema (RecognizerIntent).
+     */
     @Override
     public void voiceSearch() {
+        if (listening) { stopListening(); return; }
+        if (android.speech.SpeechRecognizer.isRecognitionAvailable(this)) {
+            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[] {android.Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+                return;
+            }
+            startListening();
+            return;
+        }
+        systemVoice();
+    }
+
+    private void systemVoice() {
         Intent i = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
@@ -460,6 +482,108 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
             hint("Esta TV não tem reconhecimento de voz disponível para apps.");
         }
     }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] grants) {
+        super.onRequestPermissionsResult(req, perms, grants);
+        if (req != REQ_MIC) return;
+        if (grants.length > 0 && grants[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            startListening();
+        } else if (!shouldShowRequestPermissionRationale(android.Manifest.permission.RECORD_AUDIO)) {
+            hint("Microfone bloqueado. Libere em Configurações › Apps › Holos TV › Permissões.");
+        } else {
+            hint("Sem o microfone não dá para buscar por voz. Aperte o microfone de novo para permitir.");
+        }
+    }
+
+    private void startListening() {
+        try {
+            if (recognizer == null) {
+                recognizer = android.speech.SpeechRecognizer.createSpeechRecognizer(this);
+                recognizer.setRecognitionListener(voiceListener);
+            }
+            Intent i = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+            listening = true;
+            showListening("Ouvindo… fale o nome do filme, série ou canal");
+            recognizer.startListening(i);
+        } catch (RuntimeException e) {
+            releaseRecognizer();
+            systemVoice();
+        }
+    }
+
+    private void stopListening() {
+        if (recognizer != null) recognizer.cancel();
+        listening = false;
+        hideHud.run();
+    }
+
+    private void releaseRecognizer() {
+        listening = false;
+        if (recognizer != null) {
+            try { recognizer.destroy(); } catch (RuntimeException ignored) { }
+            recognizer = null;
+        }
+    }
+
+    /** Mostra o aviso fixo enquanto ouve (o hint comum some sozinho). */
+    private void showListening(String text) {
+        hud.setText("🎤  " + text);
+        hud.removeCallbacks(hideHud);
+        hud.animate().cancel();
+        hud.animate().alpha(1f).translationY(0).setDuration(Theme.DUR).setInterpolator(Theme.OUT).start();
+    }
+
+    private final android.speech.RecognitionListener voiceListener = new android.speech.RecognitionListener() {
+        @Override public void onReadyForSpeech(Bundle b) { }
+        @Override public void onBeginningOfSpeech() { }
+        @Override public void onRmsChanged(float v) { }
+        @Override public void onBufferReceived(byte[] b) { }
+        @Override public void onEndOfSpeech() { if (listening) showListening("Procurando…"); }
+        @Override public void onEvent(int t, Bundle b) { }
+
+        @Override public void onPartialResults(Bundle b) {
+            java.util.ArrayList<String> r = b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
+            if (listening && r != null && !r.isEmpty() && !r.get(0).isEmpty()) showListening(r.get(0));
+        }
+
+        @Override public void onResults(Bundle b) {
+            listening = false;
+            hideHud.run();
+            java.util.ArrayList<String> r = b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
+            if (r != null && !r.isEmpty()) onVoiceText(r.get(0));
+            else hint("Não entendi. Aperte o microfone e tente de novo.");
+        }
+
+        @Override public void onError(int err) {
+            if (!listening) return;
+            listening = false;
+            switch (err) {
+                case android.speech.SpeechRecognizer.ERROR_NO_MATCH:
+                case android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT:
+                    hint("Não ouvi nada. Aperte o microfone e fale perto do controle.");
+                    break;
+                case android.speech.SpeechRecognizer.ERROR_NETWORK:
+                case android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT:
+                    hint("Sem internet para reconhecer a voz. Tente de novo.");
+                    break;
+                case android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:
+                case android.speech.SpeechRecognizer.ERROR_CLIENT:
+                case android.speech.SpeechRecognizer.ERROR_SERVER:
+                    // O serviço da TV recusou ouvir pelo app: usa a tela de voz do sistema.
+                    hideHud.run();
+                    releaseRecognizer();
+                    systemVoice();
+                    break;
+                default:
+                    hint("Não deu para ouvir agora. Tente de novo.");
+            }
+        }
+    };
 
     @Override
     public boolean onSearchRequested() {
@@ -473,7 +597,12 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
         if (req != REQ_VOICE || res != RESULT_OK || data == null) return;
         java.util.ArrayList<String> r = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
         if (r == null || r.isEmpty()) return;
-        String text = r.get(0);
+        onVoiceText(r.get(0));
+    }
+
+    private void onVoiceText(String text) {
+        if (text == null || text.trim().isEmpty()) return;
+        text = text.trim();
         // Filmes, Séries e TV ao Vivo buscam dentro da categoria aberta; nas outras telas, busca em tudo.
         if (overlay == null && current != null && current.onVoice(text)) return;
         closeOverlay();
@@ -486,6 +615,10 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_SEARCH) {
             voiceSearch();
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_BACK && listening) {
+            stopListening();
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_BACK) {
@@ -601,6 +734,7 @@ public final class MainActivity extends Activity implements Screen.Host, NavBar.
     @Override
     protected void onPause() {
         super.onPause();
+        releaseRecognizer();
         if (current != null) current.onHide();
     }
 
